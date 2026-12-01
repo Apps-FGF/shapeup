@@ -1,12 +1,17 @@
-/* ShapeUp — app pessoal de saúde. Versão 3: novo visual (verde escuro), tela inicial com cadastros e registro diário,
- * meta de água ajustável no dia, tabela mensal de consumo e backup por e-mail.
+/* ShapeUp — app pessoal de saúde.
  *
- * Onde ficam os dados: numa planilha "Shape - dados" no Google Drive de cada pessoa.
- * Não existe servidor nosso: o navegador conversa direto com o Google.
- * Permissão pedida: drive.file = o app só enxerga os arquivos que ele mesmo criou.
+ * Duas formas de entrar:
+ *  - Google: os dados ficam numa planilha "Shape - dados" no Google Drive da pessoa.
+ *    Permissão pedida: só drive.file = o app só enxerga os arquivos que ele mesmo criou.
+ *  - Sem conta (neste aparelho): nome + PIN; os dados ficam só no navegador do aparelho,
+ *    com backup/restauração por arquivo .json.
+ * Não existe servidor nosso: o navegador conversa direto com o Google (ou com ninguém, no modo sem conta).
  *
  * Funciona sem internet: tudo é salvo primeiro no aparelho (fila de pendências)
  * e enviado para a planilha quando houver conexão.
+ *
+ * Primeiro acesso: tela de boas-vindas (escolhe os acompanhamentos e preenche o perfil).
+ * As escolhas ficam na aba Preferencias (chave/valor; vale a linha mais recente de cada chave).
  *
  * Para criar um módulo novo (dieta, suplementação...): adicione a aba em TABELAS (e em CHAVES),
  * e o app cria a aba nas planilhas que já existem na próxima sincronização.
@@ -28,17 +33,19 @@
     // Cadastros (a pessoa monta uma vez e usa no dia a dia)
     'Cad Alimentos':   ['id', 'nome', 'porcao', 'kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'registrado_em'],
     'Cad Suplementos': ['id', 'nome', 'dose', 'horario', 'obs', 'registrado_em'],
+    // escolhas da pessoa: módulos ligados, boas-vindas feita, contatos do relatório
+    Preferencias:      ['id', 'chave', 'valor', 'registrado_em'],
   };
   // nome da lista no aparelho para cada aba
   const CHAVES = {
     Agua: 'agua', Metas: 'metas', Perfil: 'perfil', Treinos: 'treinos',
     'Meus Treinos': 'meusTreinos', 'Cad Alimentos': 'cadAlimentos', 'Cad Suplementos': 'cadSuplementos',
+    Preferencias: 'prefs',
   };
   const NUMEROS = {
     Agua: ['quantidade_ml'], Metas: ['valor'], Perfil: ['idade', 'peso_kg', 'altura_cm'], Treinos: ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco'], 'Meus Treinos': ['minutos'],
     'Cad Alimentos': ['kcal', 'proteina_g', 'carbo_g', 'gordura_g'],
   };
-  const ESCOPO_GMAIL = 'https://www.googleapis.com/auth/gmail.send';
   // Abas de leitura (fórmulas) para o painel. O app cria uma vez e não mexe mais.
   const ABAS_RESUMO = {
     'Resumo Agua': [['=QUERY(Agua!B:C, "select B, sum(C), count(C) where B is not null group by B order by B desc label B \'dia\', sum(C) \'total_ml\', count(C) \'vezes\'", 1)']],
@@ -46,8 +53,10 @@
   const META_PADRAO_ML = 2500;
 
   const cfg = window.SHAPE_CONFIG || {};
-  const modoDemo = !cfg.googleClientId;
-  const ESCOPOS = 'openid email https://www.googleapis.com/auth/drive.file';
+  const temGoogle = !!cfg.googleClientId; // sem ID do Google, só existe a opção "sem conta"
+  // Só o Drive, e só os arquivos criados pelo app. Sem openid/email: assim o Google mostra uma tela só
+  // (a de permissão), em vez de "Fazer login com o Google" + permissão. O e-mail vem do próprio Drive.
+  const ESCOPOS = 'https://www.googleapis.com/auth/drive.file';
 
   // ---------- Utilidades ----------
   const $ = (id) => document.getElementById(id);
@@ -78,23 +87,41 @@
     clearTimeout(avisoTimer); avisoTimer = setTimeout(() => a.classList.remove('ver'), 2600);
   }
 
-  // ---------- Dados locais (cópia no aparelho + fila de pendências) ----------
-  // estado = { agua: [...], metas: [...], perfil: [...], treinos: [...], fila: [{op:'add'|'del', tabela, item|id}] }
-  const CHAVE_DADOS = modoDemo ? 'shape-demo-v3' : 'shape-dados-v3';
+  // ---------- Sessão: quem está usando e de que forma ----------
+  // sessao = { modo: 'google' } | { modo: 'local', id }   (fica até a pessoa tocar em Sair)
+  const CHAVE_TOKEN = 'shape-token';
+  const CHAVE_CONTA = 'shape-conta';
+  const CHAVE_LOCAIS = 'shape-locais'; // usuários sem conta deste aparelho: [{ id, nome, sal, pin }]
+  let sessao = guardar.ler('shape-sessao', null);
+  // quem já tinha entrado com o Google na versão anterior continua entrando direto
+  if (!sessao && temGoogle && (guardar.ler(CHAVE_TOKEN, null) || guardar.ler(CHAVE_CONTA, null))) sessao = { modo: 'google' };
+  const ehGoogle = () => !!(sessao && sessao.modo === 'google');
+  const ehLocal = () => !!(sessao && sessao.modo === 'local');
+  let locais = guardar.ler(CHAVE_LOCAIS, []);
+  const usuarioLocal = () => (ehLocal() ? locais.find((u) => u.id === sessao.id) : null);
+  function definirSessao(s) { sessao = s; if (s) guardar.gravar('shape-sessao', s); else guardar.apagar('shape-sessao'); }
+
+  // ---------- Dados no aparelho (cópia + fila de pendências para o Drive) ----------
+  // estado = { agua: [...], metas: [...], perfil: [...], treinos: [...], prefs: [...], fila: [{op:'add'|'del', tabela, item|id}] }
+  // Google: 'shape-dados-v3'. Sem conta: 'shape-local-<id>' (um por usuário do aparelho).
+  const chaveDados = () => (ehGoogle() ? 'shape-dados-v3' : ehLocal() ? 'shape-local-' + sessao.id : null);
   const estadoVazio = () => { const e = { fila: [] }; Object.values(CHAVES).forEach((k) => { e[k] = []; }); return e; };
-  let estado = Object.assign(estadoVazio(), guardar.ler(CHAVE_DADOS, {}));
-  estado.fila = estado.fila.filter((f) => TABELAS[f.tabela]); // abas que deixaram de existir
-  const salvarEstado = () => guardar.gravar(CHAVE_DADOS, estado);
+  let estado = estadoVazio();
+  function carregarEstado() {
+    estado = Object.assign(estadoVazio(), chaveDados() ? guardar.ler(chaveDados(), {}) : {});
+    estado.fila = estado.fila.filter((f) => TABELAS[f.tabela]); // abas que deixaram de existir
+  }
+  const salvarEstado = () => { if (chaveDados()) guardar.gravar(chaveDados(), estado); };
   const listaDe = (tabela) => estado[CHAVES[tabela]];
 
   function registrar(tabela, item) {
     listaDe(tabela).push(item);
-    if (!modoDemo) estado.fila.push({ op: 'add', tabela, item });
+    if (ehGoogle()) estado.fila.push({ op: 'add', tabela, item });
     salvarEstado();
   }
   function remover(tabela, id) {
     estado[CHAVES[tabela]] = listaDe(tabela).filter((r) => r.id !== id);
-    if (!modoDemo) {
+    if (ehGoogle()) {
       const antes = estado.fila.length;
       // se ainda não tinha subido para a planilha, basta tirar da fila
       estado.fila = estado.fila.filter((f) => !(f.op === 'add' && f.item.id === id));
@@ -103,28 +130,35 @@
     salvarEstado();
   }
 
+  // ---------- Preferências (aba Preferencias: vale a linha mais recente de cada chave) ----------
+  function pref(chave, padrao) {
+    const ps = estado.prefs.filter((x) => x.chave === chave).sort((a, b) => (a.registrado_em < b.registrado_em ? -1 : 1));
+    return ps.length ? String(ps[ps.length - 1].valor) : padrao;
+  }
+  function definirPref(chave, valor) {
+    estado.prefs.filter((x) => x.chave === chave).forEach((x) => remover('Preferencias', x.id));
+    registrar('Preferencias', { id: novoId(), chave, valor: String(valor), registrado_em: new Date().toISOString() });
+  }
+
   // ---------- Login com Google (redirecionamento, funciona no app da tela de início) ----------
-  const CHAVE_TOKEN = 'shape-token';
-  const CHAVE_CONTA = 'shape-conta';
   let token = guardar.ler(CHAVE_TOKEN, null);     // { valor, expira }
   let conta = guardar.ler(CHAVE_CONTA, null);     // { email }
   const tokenValido = () => token && token.expira > Date.now() + 60000;
 
   const temEscopo = (e) => !!(token && token.escopos && token.escopos.indexOf(e) >= 0);
-  function irParaGoogle(silencioso, extra) {
+  function irParaGoogle(silencioso) {
     const st = novoId();
     try { sessionStorage.setItem('shape-state', st); } catch (e) { /* */ }
     const p = new URLSearchParams({
       client_id: cfg.googleClientId,
       redirect_uri: base(),
       response_type: 'token',
-      scope: ESCOPOS + (extra ? ' ' + extra : ''),
-      include_granted_scopes: 'true',
+      scope: ESCOPOS,
       state: st,
     });
     if (conta && conta.email) p.set('login_hint', conta.email);
     if (silencioso) p.set('prompt', 'none');
-    else if (!conta) p.set('prompt', 'consent select_account');
+    else if (!conta) p.set('prompt', 'select_account'); // escolhe a conta; a permissão o Google só pede se ainda não foi dada
     location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p.toString());
   }
 
@@ -145,11 +179,17 @@
   }
 
   function sair() {
-    if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.valor), { method: 'POST' }).catch(() => {});
-    token = null; conta = null;
-    [CHAVE_TOKEN, CHAVE_CONTA, CHAVE_DADOS, 'shape-planilha', 'shape-renovou', 'shape-sinc', 'shape-depois'].forEach(guardar.apagar);
+    if (ehGoogle()) {
+      if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.valor), { method: 'POST' }).catch(() => {});
+      token = null; conta = null;
+      [CHAVE_TOKEN, CHAVE_CONTA, chaveDados(), 'shape-planilha', 'shape-renovou', 'shape-sinc', 'shape-depois'].forEach(guardar.apagar);
+    }
+    // sem conta: os dados continuam no aparelho, só fecha a sessão
+    const eraLocal = ehLocal();
+    definirSessao(null);
     estado = estadoVazio();
     mostrar('login');
+    if (eraLocal) abrirLoginLocal();
   }
 
   // ---------- Google Drive / Sheets ----------
@@ -286,7 +326,7 @@
   let sincronizando = false;
   let ultimoErro = '';
   async function sincronizar() {
-    if (modoDemo || sincronizando) return;
+    if (!ehGoogle() || sincronizando) return;
     if (!navigator.onLine) { atualizarStatus(); return; }
     if (!tokenValido()) {
       // renova o acesso sem perguntar nada (no máximo uma vez a cada 2 minutos)
@@ -297,9 +337,10 @@
     }
     sincronizando = true; atualizarStatus();
     try {
-      if (!conta) {
-        const u = await google('https://www.googleapis.com/oauth2/v3/userinfo');
-        conta = { email: u.email }; guardar.gravar(CHAVE_CONTA, conta);
+      if (!conta || !conta.email) {
+        // e-mail e nome vêm do próprio Drive (não precisa pedir a permissão de e-mail ao Google)
+        const u = await google('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)');
+        conta = { email: u.user.emailAddress, nome: u.user.displayName || '' }; guardar.gravar(CHAVE_CONTA, conta);
       }
       await achaOuCriaPlanilha();
       await enviarFila();
@@ -319,7 +360,7 @@
 
   function atualizarStatus() {
     const st = $('status');
-    if (modoDemo) { st.innerHTML = ''; return; }
+    if (!ehGoogle()) { desenharStatusLocal(st); return; }
     const pend = estado.fila.length;
     let txt;
     if (sincronizando) txt = 'Sincronizando com o seu Drive…';
@@ -339,11 +380,13 @@
   // ---------- Telas e menu ----------
   function mostrar(tela) {
     $('tela-login').classList.toggle('escondido', tela !== 'login');
+    $('tela-boas-vindas').classList.toggle('escondido', tela !== 'boas-vindas');
     $('tela-app').classList.toggle('escondido', tela !== 'app');
+    window.scrollTo(0, 0);
   }
-  $('btn-google').onclick = () => { $('msg-login').textContent = 'Abrindo o Google…'; irParaGoogle(false); };
+  $('btn-google').onclick = () => { $('msg-login').className = 'msg'; $('msg-login').textContent = 'Abrindo o Google…'; irParaGoogle(false); };
   $('btn-sair').onclick = () => {
-    if (estado.fila.length && !confirm('Há ' + estado.fila.length + ' registro(s) que ainda não subiram para o Drive e serão perdidos. Sair mesmo assim?')) return;
+    if (ehGoogle() && estado.fila.length && !confirm('Há ' + estado.fila.length + ' registro(s) que ainda não subiram para o Drive e serão perdidos. Sair mesmo assim?')) return;
     sair();
   };
 
@@ -369,6 +412,7 @@
   function irPara(nome) {
     if (nome !== secao && secao.indexOf('cad-') === 0) limparFormCad();
     secao = SECOES[nome] ? nome : 'home';
+    if (MODULO_DA_SECAO[secao] && !moduloAtivo(MODULO_DA_SECAO[secao])) secao = 'home'; // módulo desligado
     guardar.gravar('shape-secao', secao);
     const [titulo, icone, pai, bloco] = SECOES[secao];
     document.querySelectorAll('[data-secao]').forEach((s) => s.classList.toggle('escondido', s.dataset.secao !== (bloco || secao)));
@@ -397,6 +441,64 @@
     };
   });
 
+  // ---------- Acompanhamentos (módulos que a pessoa liga e desliga) ----------
+  const MODULOS = [
+    { id: 'treino', nome: 'Treino', ic: 'treino', desc: 'Registre seus treinos e acompanhe a semana.' },
+    { id: 'hidratacao', nome: 'Hidratação', ic: 'agua', desc: 'Metas de água pelo seu peso e pelos treinos do dia.' },
+    { id: 'dieta', nome: 'Dieta', ic: 'dieta', desc: 'Cadastre seus alimentos. O registro diário chega em breve.', breve: true },
+    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Cadastre seus suplementos. O registro diário chega em breve.', breve: true },
+  ];
+  const MODULO_DA_SECAO = {
+    treino: 'treino', 'cad-treino': 'treino', hidratacao: 'hidratacao',
+    dieta: 'dieta', 'cad-alimento': 'dieta', suplementacao: 'suplementacao', 'cad-suplemento': 'suplementacao',
+  };
+  const modulosAtivos = () => { const v = pref('modulos', null); return v === null ? MODULOS.map((m) => m.id) : v.split(',').filter(Boolean); };
+  const moduloAtivo = (id) => modulosAtivos().indexOf(id) >= 0;
+
+  // desenha a lista com as chaves liga/desliga; aoMudar(id, ligado, chave)
+  function desenharModulos(box, ligados, aoMudar) {
+    box.innerHTML = '';
+    MODULOS.forEach((m) => {
+      const row = el('label', 'modulo');
+      row.innerHTML = '<svg><use href="#i-' + m.ic + '"/></svg>';
+      const t = el('div', 'mod-txt'); const b = el('b', '', m.nome);
+      if (m.breve) b.appendChild(el('span', 'tag', 'em breve'));
+      t.appendChild(b); t.appendChild(el('small', '', m.desc)); row.appendChild(t);
+      const ch = el('input', 'chave'); ch.type = 'checkbox'; ch.setAttribute('role', 'switch'); ch.checked = ligados.indexOf(m.id) >= 0;
+      ch.setAttribute('aria-label', m.nome);
+      ch.addEventListener('change', () => aoMudar(m.id, ch.checked, ch));
+      row.appendChild(ch); box.appendChild(row);
+    });
+  }
+
+  // Perfil: liga/desliga com confirmação
+  function desenharModulosPerfil() {
+    desenharModulos($('perfil-modulos'), modulosAtivos(), (id, ligado, ch) => {
+      const m = MODULOS.find((x) => x.id === id);
+      const atuais = modulosAtivos();
+      if (!ligado && atuais.length <= 1) { ch.checked = true; avisar('Deixe pelo menos um acompanhamento ligado'); return; }
+      const ok = confirm(ligado ? 'Ativar ' + m.nome + '? Ele vai aparecer na tela inicial.'
+        : 'Desativar ' + m.nome + '? Ele some da tela inicial. Nada do que você já registrou é apagado.');
+      if (!ok) { ch.checked = !ligado; return; }
+      const novos = MODULOS.map((x) => x.id).filter((x) => (x === id ? ligado : atuais.indexOf(x) >= 0));
+      definirPref('modulos', novos.join(','));
+      aplicarModulos(); atualizarStatus(); avisar(m.nome + (ligado ? ' ativado' : ' desativado')); sincronizar();
+    });
+  }
+
+  // mostra na tela inicial e no painel só o que está ligado
+  function aplicarModulos() {
+    const at = modulosAtivos();
+    document.querySelectorAll('[data-modulo]').forEach((e) => e.classList.toggle('escondido', at.indexOf(e.dataset.modulo) < 0));
+    const nCad = Array.from($('grade-cad').children).filter((b) => !b.classList.contains('escondido')).length;
+    ['rot-cad', 'grade-cad'].forEach((id) => $(id).classList.toggle('escondido', !nCad));
+    if (!nCad) $('info-cad').classList.add('escondido');
+    $('grade-cad').classList.toggle('tres', nCad === 3);
+    const agua = at.indexOf('hidratacao') >= 0;
+    $('painel-vazio').classList.toggle('escondido', agua);
+    $('painel-agua').classList.toggle('escondido', !agua);
+  }
+
   // ---------- Perfil ----------
   // Cada vez que a pessoa salva o perfil, uma linha nova vai para a aba Perfil (fica o histórico do peso).
   // Para cada dia vale o último perfil salvo até aquele dia; antes do primeiro, vale o primeiro.
@@ -420,8 +522,37 @@
     $('perfil-info').textContent = p
       ? 'Última atualização: ' + new Date(p.registrado_em).toLocaleDateString('pt-BR')
       : 'Preencha para o app calcular suas metas de água.';
-    $('btn-salvar-perfil').classList.toggle('escondido', !!p);
-    $('conta-email').textContent = modoDemo ? 'Modo demonstração (sem conta)' : (conta && conta.email) || 'Conta Google';
+    $('btn-salvar-perfil').classList.toggle('escondido', !!p && !emBoasVindas);
+    $('btn-salvar-perfil').textContent = emBoasVindas ? 'Concluir e começar' : 'Salvar alterações';
+    if (emBoasVindas) $('perfil-info').textContent = 'Você pode mudar esses dados quando quiser no Perfil.';
+  }
+
+  function desenharPerfil() {
+    preencherPerfil();
+    desenharModulosPerfil();
+    const u = usuarioLocal();
+    if (ehGoogle()) {
+      $('conta-email').textContent = (conta && conta.email) || 'Conta Google';
+      $('conta-onde').textContent = 'Seus dados ficam na planilha "Shape - dados" do seu Google Drive.';
+      $('btn-backup').textContent = 'Baixar cópia dos dados (.csv)';
+      $('backup-info').textContent = 'Os dados já ficam salvos no seu Drive. A cópia abre no Excel ou no Google Planilhas.';
+    } else {
+      $('conta-email').textContent = (u ? u.nome : 'Usuário') + ' · sem conta';
+      $('conta-onde').textContent = 'Seus dados ficam só neste aparelho. Se apagar o app ou os dados do navegador, eles se perdem: faça backup.';
+      $('btn-backup').textContent = 'Fazer backup (.json)';
+      const ult = Number(guardar.ler('shape-backup-' + sessao.id, 0));
+      $('backup-info').textContent = ult ? 'Último backup: ' + new Date(ult).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '.'
+        : 'Você ainda não fez backup. Guarde o arquivo no iCloud, Google Drive ou mande para o seu e-mail.';
+    }
+    $('btn-restaurar').classList.toggle('escondido', !ehLocal());
+    $('btn-apagar-local').classList.toggle('escondido', !ehLocal());
+    $('btn-sair').textContent = ehLocal() ? 'Sair (trocar de usuário)' : 'Sair';
+    dicaInstalar($('perfil-instalar'), ehLocal());
+    if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#form-contato'))) {
+      $('c-email').value = pref('relatorio_email', '');
+      $('c-whats').value = pref('relatorio_whatsapp', '');
+      $('c-salvar').classList.add('escondido');
+    }
   }
 
   // o botão de salvar só aparece quando algo foi mudado
@@ -435,13 +566,30 @@
     if (!(peso >= 20 && peso <= 300)) { avisar('Informe o peso em kg (entre 20 e 300)'); $('p-peso_kg').focus(); return; }
     if ($('p-idade').value && !(idade >= 5 && idade <= 120)) { avisar('Idade deve ficar entre 5 e 120 anos'); return; }
     if ($('p-altura_cm').value && !(altura >= 80 && altura <= 250)) { avisar('Altura em centímetros (ex.: 175)'); return; }
-    registrar('Perfil', {
+    const novo = {
       id: novoId(), idade: idade || '', peso_kg: peso, altura_cm: altura || '',
       tempo_treino: $('p-tempo_treino').value, condicionamento: $('p-condicionamento').value, objetivo: $('p-objetivo').value,
       registrado_em: new Date().toISOString(),
-    });
+    };
+    const ant = perfilAtual();
+    const igual = ant && ['idade', 'peso_kg', 'altura_cm', 'tempo_treino', 'condicionamento', 'objetivo'].every((c) => String(ant[c] === undefined || ant[c] === null ? '' : ant[c]) === String(novo[c]));
+    if (!igual) registrar('Perfil', novo);
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    if (emBoasVindas) { concluirBoasVindas(); return; }
     desenhar(); atualizarStatus(); avisar('Perfil salvo'); sincronizar();
+  });
+
+  // contatos do relatório
+  ['input', 'change'].forEach((ev) => $('form-contato').addEventListener(ev, () => $('c-salvar').classList.remove('escondido')));
+  $('form-contato').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const em = $('c-email').value.trim(); const wa = $('c-whats').value.trim();
+    if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { avisar('E-mail inválido'); $('c-email').focus(); return; }
+    if (wa && wa.replace(/\D/g, '').length < 10) { avisar('WhatsApp: informe com DDD'); $('c-whats').focus(); return; }
+    if (em !== pref('relatorio_email', '')) definirPref('relatorio_email', em);
+    if (wa !== pref('relatorio_whatsapp', '')) definirPref('relatorio_whatsapp', wa);
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    $('c-salvar').classList.add('escondido'); atualizarStatus(); avisar('Contatos salvos'); sincronizar();
   });
 
   // ---------- Treinos ----------
@@ -1041,9 +1189,10 @@
   let redimTimer;
   window.addEventListener('resize', () => { clearTimeout(redimTimer); redimTimer = setTimeout(() => { if (secao === 'painel') desenharSemana(); }, 150); });
 
-  // ---------- Backup por e-mail ----------
-  // Junta todas as abas num único .csv (separado por ";" para abrir direto no Excel em português)
-  // e envia para o e-mail da própria pessoa pelo Gmail dela. Sem Gmail (modo demo ou erro), baixa o arquivo.
+  // ---------- Backup ----------
+  // Google: os dados já estão no Drive; o botão baixa uma cópia .csv (separada por ";" para abrir no Excel em português).
+  // Sem conta: backup completo em .json, que pode ser restaurado aqui ou em outro aparelho.
+  // Nos dois casos o arquivo vai para a tela de compartilhar do celular (salvar em Arquivos, mandar por e-mail, WhatsApp…).
   function montarCsv() {
     const cel = (v) => { const t = v === undefined || v === null ? '' : String(v); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
     const linhas = ['ShapeUp - backup de ' + new Date().toLocaleString('pt-BR')];
@@ -1051,57 +1200,131 @@
       linhas.push('', '[' + t + ']', TABELAS[t].map(cel).join(';'));
       listaDe(t).forEach((i) => linhas.push(TABELAS[t].map((c) => cel(typeof i[c] === 'number' ? String(i[c]).replace('.', ',') : i[c])).join(';')));
     });
-    return '\ufeff' + linhas.join('\r\n');
+    return '﻿' + linhas.join('\r\n');
   }
-  const nomeBackup = () => 'shapeup-backup-' + hoje() + '.csv';
-  const b64 = (txt) => { const b = new TextEncoder().encode(txt); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+  function montarJson() {
+    const dados = {};
+    Object.keys(TABELAS).forEach((t) => { dados[t] = listaDe(t); });
+    const u = usuarioLocal();
+    return JSON.stringify({ app: 'ShapeUp', formato: 1, criado_em: new Date().toISOString(), nome: u ? u.nome : '', dados });
+  }
+  // lê um backup .json e devolve o estado (ou null se o arquivo não for do ShapeUp)
+  function lerBackup(txt) {
+    let o; try { o = JSON.parse(txt); } catch (e) { return null; }
+    if (!o || o.app !== 'ShapeUp' || !o.dados || typeof o.dados !== 'object') return null;
+    const e = estadoVazio();
+    Object.keys(TABELAS).forEach((t) => {
+      const l = o.dados[t];
+      if (Array.isArray(l)) e[CHAVES[t]] = l.filter((x) => x && typeof x === 'object' && x.id).map((x) => {
+        const r = {}; TABELAS[t].forEach((c) => { r[c] = x[c] === undefined || x[c] === null ? '' : x[c]; }); return r;
+      });
+    });
+    return { nome: String(o.nome || '').slice(0, 40), estado: e };
+  }
 
-  async function baixarBackup(motivo) {
-    const arq = new File([montarCsv()], nomeBackup(), { type: 'text/csv' });
+  async function compartilharArquivo(conteudo, nome, tipo) {
+    const arq = new File([conteudo], nome, { type: tipo });
     if (navigator.canShare && navigator.canShare({ files: [arq] })) {
-      try { await navigator.share({ files: [arq], title: 'Backup ShapeUp' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      try { await navigator.share({ files: [arq], title: 'Backup ShapeUp' }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
     }
     const a = el('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    if (motivo) avisar(motivo);
+    return true;
   }
 
   async function fazerBackup() {
-    if (modoDemo) { baixarBackup('Modo demonstração: o arquivo foi baixado.'); return; }
-    if (!navigator.onLine) { baixarBackup('Sem internet: o arquivo foi baixado.'); return; }
-    if (!tokenValido() || !temEscopo('gmail.send')) {
-      // pede ao Google a permissão de enviar e-mail (só na primeira vez) e volta para cá
-      try { sessionStorage.setItem('shape-depois', 'backup'); } catch (e) { /* */ }
-      irParaGoogle(false, ESCOPO_GMAIL);
+    if (ehGoogle()) {
+      if (await compartilharArquivo(montarCsv(), 'shapeup-dados-' + hoje() + '.csv', 'text/csv')) avisar('Cópia dos dados pronta');
       return;
     }
-    const email = conta && conta.email;
-    if (!email) { baixarBackup('Não achei seu e-mail: o arquivo foi baixado.'); return; }
-    const info = $('backup-info'); info.textContent = 'Enviando backup para ' + email + '…';
-    const sep = 'shapeup-' + novoId();
-    const assunto = 'Backup ShapeUp - ' + new Date().toLocaleDateString('pt-BR');
-    const mime = [
-      'To: ' + email, 'Subject: =?UTF-8?B?' + b64(assunto) + '?=', 'MIME-Version: 1.0',
-      'Content-Type: multipart/mixed; boundary="' + sep + '"', '',
-      '--' + sep, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '',
-      b64('Olá!\n\nSegue em anexo o backup de todos os seus dados do ShapeUp (treinos, água, perfil, metas e cadastros).\n' +
-        'O arquivo abre no Excel ou no Google Planilhas.\n\nShapeUp'),
-      '--' + sep, 'Content-Type: text/csv; charset=UTF-8; name="' + nomeBackup() + '"',
-      'Content-Disposition: attachment; filename="' + nomeBackup() + '"', 'Content-Transfer-Encoding: base64', '',
-      b64(montarCsv()).replace(/.{76}/g, '$&\r\n'), '--' + sep + '--', '',
-    ].join('\r\n');
-    try {
-      await google('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST',
-        body: { raw: b64(mime).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') } });
-      info.textContent = 'Último backup enviado para ' + email + ' em ' + new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '.';
-      avisar('Backup enviado para o seu e-mail');
-    } catch (e) {
-      console.error(e);
-      info.textContent = 'O Gmail recusou o envio (' + e.message + '). Baixei o arquivo no aparelho.';
-      baixarBackup();
-    }
+    const ok = await compartilharArquivo(montarJson(), 'shapeup-backup-' + hoje() + '.json', 'application/json');
+    if (ok) { guardar.gravar('shape-backup-' + sessao.id, Date.now()); avisar('Backup pronto'); desenhar(); atualizarStatus(); }
   }
   $('btn-backup').onclick = fazerBackup;
+
+  // restaurar: no Perfil (troca os dados do usuário atual) ou na tela de entrar (cria um usuário com os dados)
+  let destinoImportar = null;
+  function escolherArquivo(destino) { destinoImportar = destino; $('arq-importar').value = ''; $('arq-importar').click(); }
+  $('arq-importar').addEventListener('change', async () => {
+    const f = $('arq-importar').files[0]; if (!f) return;
+    const b = lerBackup(await f.text());
+    if (!b) { avisar('Esse arquivo não é um backup do ShapeUp'); return; }
+    if (destinoImportar === 'login') { prepararImportacaoNoLogin(b); return; }
+    const n = Object.keys(CHAVES).reduce((t, k) => t + b.estado[CHAVES[k]].length, 0);
+    if (!confirm('Restaurar este backup (' + n + ' registros)? Os dados atuais deste usuário serão substituídos.')) return;
+    estado = b.estado; salvarEstado();
+    aplicarModulos(); desenhar(); atualizarStatus(); avisar('Backup restaurado');
+  });
+  $('btn-restaurar').onclick = () => escolherArquivo('perfil');
+  $('btn-apagar-local').onclick = () => {
+    const u = usuarioLocal(); if (!u) return;
+    if (!confirm('Apagar TODOS os dados de ' + u.nome + ' deste aparelho? Isso não pode ser desfeito.')) return;
+    if (!confirm('Tem certeza? Se não tiver backup, os dados serão perdidos.')) return;
+    guardar.apagar(chaveDados()); guardar.apagar('shape-backup-' + u.id);
+    locais = locais.filter((x) => x.id !== u.id); guardar.gravar(CHAVE_LOCAIS, locais);
+    sair(); avisar('Dados apagados deste aparelho');
+  };
+
+  // ---------- Relatório da semana (e-mail ou WhatsApp, a pessoa só toca em enviar) ----------
+  function montarRelatorio() {
+    const fim = hoje(); const ini = somaDias(fim, -6);
+    const u = usuarioLocal();
+    const nome = u ? u.nome : (conta && conta.nome) || '';
+    const L = ['ShapeUp · resumo de ' + diaCurto(ini) + ' a ' + diaCurto(fim) + (nome ? ' · ' + nome : ''), ''];
+    const p = perfilAtual();
+    if (p && p.peso_kg) L.push('Peso: ' + num(p.peso_kg, 1) + ' kg', '');
+    if (moduloAtivo('treino')) {
+      const ts = estado.treinos.filter((t) => t.dia >= ini && t.dia <= fim).sort((a, b) => ((a.dia + (a.hora || '')) < (b.dia + (b.hora || '')) ? -1 : 1));
+      const soma = (c) => ts.reduce((s, t) => s + (Number(t[c]) || 0), 0);
+      L.push('TREINOS: ' + ts.length + (ts.length === 1 ? ' treino' : ' treinos') + ', ' + num(soma('minutos')) + ' min' +
+        (soma('kcal_ativas') ? ', ' + num(soma('kcal_ativas')) + ' kcal ativas' : '') + (soma('distancia_km') ? ', ' + num(soma('distancia_km'), 1) + ' km' : ''));
+      ts.forEach((t) => L.push('• ' + semanaDe(t.dia) + ' ' + diaCurto(t.dia) + ' · ' + nomeAtividade(t) + ' ' + t.minutos + ' min'));
+      L.push('');
+    }
+    if (moduloAtivo('hidratacao')) {
+      let tot = 0, dMin = 0, dRec = 0, n = 0;
+      const comeco = primeiroDia() > ini ? primeiroDia() : ini;
+      for (let d = comeco; d <= fim; d = somaDias(d, 1)) {
+        const m = metasDoDia(d); const t = totalDoDia(d); tot += t; n++;
+        if (t >= m.minima) dMin++; if (t >= m.recomendada) dRec++;
+      }
+      L.push('ÁGUA: média de ' + fmt(n ? tot / n : 0) + ' por dia', '• ' + dMin + ' de ' + n + ' dias na meta mínima', '• ' + dRec + ' de ' + n + ' dias na recomendada', '');
+    }
+    L.push('Enviado pelo app ShapeUp');
+    return L.join('\n');
+  }
+  $('rel-email').onclick = () => {
+    const para = pref('relatorio_email', '');
+    location.href = 'mailto:' + encodeURIComponent(para).replace('%40', '@') + '?subject=' + encodeURIComponent('ShapeUp - resumo da semana') +
+      '&body=' + encodeURIComponent(montarRelatorio());
+  };
+  $('rel-whats').onclick = () => {
+    let n = pref('relatorio_whatsapp', '').replace(/\D/g, '');
+    if (n && n.length <= 11) n = '55' + n; // número brasileiro sem o código do país
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(montarRelatorio()), '_blank');
+  };
+
+  // ---------- Modo sem conta: aviso de onde ficam os dados e dica de instalar ----------
+  function desenharStatusLocal(st) {
+    st.innerHTML = '';
+    if (!ehLocal()) return;
+    const ult = Number(guardar.ler('shape-backup-' + sessao.id, 0));
+    // lembra do backup a cada 7 dias (contando da criação do usuário, se ainda não fez nenhum)
+    const u = usuarioLocal();
+    const desde = ult || (u && u.criado_em ? Date.parse(u.criado_em) : Date.now());
+    const atrasado = Date.now() - desde > 7 * 86400000;
+    st.appendChild(el('span', atrasado ? 'pend' : '', atrasado ? (ult ? 'Último backup há mais de 7 dias.' : 'Você ainda não fez backup.') : '✓ Salvo neste aparelho'));
+    if (atrasado) { const b = el('button', 'link', 'Fazer backup'); b.onclick = fazerBackup; st.appendChild(b); }
+  }
+  const instalado = () => !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+  function dicaInstalar(box, mostrarSe) {
+    if (!mostrarSe || instalado()) { box.classList.add('escondido'); return; }
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    box.innerHTML = '<b>Instale o app na tela de início.</b> Assim ele abre como um app e o aparelho guarda seus dados com mais segurança. ' +
+      (ios ? 'No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.'
+        : 'No Chrome, abra o menu <b>⋮</b> e toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).');
+    box.classList.remove('escondido');
+  }
 
   // ---------- Desenho geral ----------
   function desenhar() {
@@ -1110,7 +1333,7 @@
     else if (secao === 'home') desenharHome();
     else if (secao === 'hidratacao') desenharHidratacao();
     else if (secao === 'treino') desenharTreinos();
-    else if (secao === 'perfil') preencherPerfil();
+    else if (secao === 'perfil') desenharPerfil();
     else if (CADASTROS[secao]) desenharCadastro();
   }
 
@@ -1121,33 +1344,163 @@
   window.addEventListener('online', sincronizar);
   window.addEventListener('offline', atualizarStatus);
 
-  function abrirApp() {
+  // ---------- Entrar sem conta (nome + PIN, dados só neste aparelho) ----------
+  // O PIN só tranca a entrada neste aparelho (não criptografa os dados). Guardamos um resumo (hash) dele, nunca o PIN.
+  async function resumoPin(sal, pin) {
+    const txt = 'shapeup:' + sal + ':' + pin;
+    if (window.crypto && crypto.subtle) {
+      const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)));
+      return Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 5381; for (let i = 0; i < txt.length; i++) h = ((h * 33) ^ txt.charCodeAt(i)) >>> 0;
+    return 'x' + h.toString(16);
+  }
+  let llModo = 'criar';       // 'criar' | 'entrar'
+  let llEscolhido = null;     // usuário escolhido para entrar
+  let importando = null;      // backup carregado na tela de entrar, esperando nome + PIN
+  const msgLocal = (t, erro) => { $('msg-local').className = 'msg' + (erro ? ' erro' : ''); $('msg-local').textContent = t || ''; };
+
+  function abrirLoginLocal(modo) {
+    $('login-escolha').classList.add('escondido'); $('login-local').classList.remove('escondido');
+    llModo = modo || (locais.length ? 'entrar' : 'criar');
+    if (llModo === 'entrar' && !llEscolhido && locais.length === 1) llEscolhido = locais[0];
+    desenharLoginLocal();
+  }
+  function desenharLoginLocal() {
+    const criar = llModo === 'criar';
+    $('ll-titulo').textContent = importando ? 'Restaurar backup' : criar ? 'Criar usuário neste aparelho' : 'Quem está usando?';
+    const box = $('ll-contas'); box.innerHTML = '';
+    box.classList.toggle('escondido', criar);
+    if (!criar) locais.forEach((u) => {
+      const b = el('button', '', u.nome); b.type = 'button'; b.setAttribute('aria-pressed', String(!!llEscolhido && llEscolhido.id === u.id));
+      b.onclick = () => { llEscolhido = u; desenharLoginLocal(); $('ll-pin').focus(); };
+      box.appendChild(b);
+    });
+    $('ll-rot-nome').classList.toggle('escondido', !criar);
+    $('ll-rot-pin2').classList.toggle('escondido', !criar);
+    $('ll-pin').closest('label').classList.toggle('escondido', !criar && !llEscolhido);
+    $('ll-entrar').classList.toggle('escondido', !criar && !llEscolhido);
+    $('ll-entrar').textContent = criar ? (importando ? 'Restaurar e entrar' : 'Criar e entrar') : 'Entrar';
+    $('ll-alternar').classList.toggle('escondido', !!importando || (criar && !locais.length));
+    $('ll-alternar').textContent = criar ? 'Já tenho usuário neste aparelho' : 'Criar outro usuário';
+    $('ll-importar').classList.toggle('escondido', !!importando);
+    $('ll-pin').value = ''; $('ll-pin2').value = '';
+    dicaInstalar($('ll-instalar'), true);
+  }
+  function prepararImportacaoNoLogin(b) {
+    importando = b; llModo = 'criar'; desenharLoginLocal();
+    $('ll-nome').value = b.nome;
+    msgLocal('Backup carregado' + (b.nome ? ' (' + b.nome + ')' : '') + '. Confirme o nome e crie um PIN para entrar.');
+  }
+  $('btn-local').onclick = () => { msgLocal(''); abrirLoginLocal(); };
+  $('ll-alternar').onclick = () => { msgLocal(''); llEscolhido = null; abrirLoginLocal(llModo === 'criar' ? 'entrar' : 'criar'); };
+  $('ll-importar').onclick = () => escolherArquivo('login');
+  $('ll-voltar').onclick = () => {
+    importando = null; llEscolhido = null; msgLocal('');
+    $('login-local').classList.add('escondido'); $('login-escolha').classList.remove('escondido');
+  };
+  $('form-local').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = $('ll-pin').value.trim();
+    if (!/^\d{4,6}$/.test(pin)) { msgLocal('O PIN deve ter de 4 a 6 números.', true); $('ll-pin').focus(); return; }
+    if (llModo === 'entrar') {
+      if (!llEscolhido) return;
+      if (await resumoPin(llEscolhido.sal, pin) !== llEscolhido.pin) { msgLocal('PIN incorreto.', true); $('ll-pin').value = ''; $('ll-pin').focus(); return; }
+      entrarLocal(llEscolhido); return;
+    }
+    const nome = $('ll-nome').value.trim().replace(/\s+/g, ' ');
+    if (nome.length < 2) { msgLocal('Digite seu nome.', true); $('ll-nome').focus(); return; }
+    if (locais.some((u) => u.nome.toLowerCase() === nome.toLowerCase())) { msgLocal('Já existe um usuário com esse nome neste aparelho.', true); return; }
+    if (pin !== $('ll-pin2').value.trim()) { msgLocal('Os dois PINs não são iguais.', true); $('ll-pin2').focus(); return; }
+    const u = { id: novoId(), nome, sal: novoId(), criado_em: new Date().toISOString() };
+    u.pin = await resumoPin(u.sal, pin);
+    locais.push(u); guardar.gravar(CHAVE_LOCAIS, locais);
+    if (importando) guardar.gravar('shape-local-' + u.id, importando.estado);
+    importando = null;
+    entrarLocal(u);
+  });
+  function entrarLocal(u) {
+    definirSessao({ modo: 'local', id: u.id });
+    llEscolhido = null; msgLocal(''); $('ll-nome').value = '';
+    // pede ao navegador para não apagar os dados do app quando faltar espaço
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* */ }
+    abrirApp();
+  }
+
+  // ---------- Boas-vindas (só no primeiro acesso) ----------
+  let emBoasVindas = false;
+  let bvLigados = [];
+  function abrirBoasVindas() {
+    emBoasVindas = true;
+    const p = pref('modulos', null);
+    bvLigados = p === null ? ['treino', 'hidratacao'] : p.split(',').filter(Boolean);
+    const u = usuarioLocal();
+    const nome = ((u ? u.nome : (conta && conta.nome)) || '').split(' ')[0];
+    $('bv-ola').textContent = nome ? 'Boas-vindas, ' + nome + '!' : 'Boas-vindas!';
+    desenharModulos($('bv-modulos'), bvLigados, (id, ligado) => {
+      bvLigados = MODULOS.map((m) => m.id).filter((x) => (x === id ? ligado : bvLigados.indexOf(x) >= 0));
+      $('bv-msg').textContent = '';
+    });
+    passoBoasVindas(1);
+    mostrar('boas-vindas');
+  }
+  function passoBoasVindas(n) {
+    $('bv-1').classList.toggle('escondido', n !== 1); $('bv-2').classList.toggle('escondido', n !== 2);
+    $('bv-p1').classList.toggle('ativo', true); $('bv-p2').classList.toggle('ativo', n === 2);
+    if (n === 2) { $('bv-perfil').appendChild($('form-perfil')); preencherPerfil(); }
+    window.scrollTo(0, 0);
+  }
+  $('bv-continuar').onclick = () => {
+    if (!bvLigados.length) { $('bv-msg').textContent = 'Ligue pelo menos um acompanhamento.'; return; }
+    passoBoasVindas(2);
+  };
+  $('bv-voltar').onclick = () => passoBoasVindas(1);
+  function concluirBoasVindas() {
+    definirPref('modulos', bvLigados.join(','));
+    definirPref('boas_vindas', new Date().toISOString());
+    emBoasVindas = false;
+    document.querySelector('[data-secao="perfil"] section.card').appendChild($('form-perfil')); // devolve o formulário ao Perfil
+    secao = 'home';
+    entrarNoApp();
+    avisar('Tudo pronto!');
+  }
+
+  // ---------- Abrir o app ----------
+  async function abrirApp() {
+    carregarEstado();
     const t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' });
     $('data-hoje').textContent = t.charAt(0).toUpperCase() + t.slice(1);
-    $('faixa-demo').classList.toggle('escondido', !modoDemo);
-    $('btn-sair').classList.toggle('escondido', modoDemo);
     $('tela-app').classList.remove('carregando');
+    // Google, primeira vez neste aparelho: traz os dados do Drive antes (a pessoa pode já ter feito as boas-vindas em outro aparelho)
+    if (ehGoogle() && !pref('boas_vindas', '') && !guardar.ler('shape-sinc', 0) && navigator.onLine && tokenValido()) {
+      mostrar('login');
+      $('login-escolha').classList.remove('escondido'); $('login-local').classList.add('escondido');
+      $('msg-login').className = 'msg'; $('msg-login').textContent = 'Carregando seus dados do Drive…';
+      await sincronizar();
+      $('msg-login').textContent = '';
+    }
+    if (!pref('boas_vindas', '')) { abrirBoasVindas(); return; }
+    entrarNoApp();
+  }
+  function entrarNoApp() {
     mostrar('app');
-    // primeira vez, sem perfil: começa pelo Perfil
-    if (!estado.perfil.length && !guardar.ler('shape-secao', null)) secao = 'perfil';
+    aplicarModulos();
     irPara(secao); atualizarStatus(); sincronizar();
-    // voltou do Google depois de pedir a permissão do backup?
-    let depois = null;
-    try { depois = sessionStorage.getItem('shape-depois'); sessionStorage.removeItem('shape-depois'); } catch (e) { /* */ }
-    if (depois === 'backup') { irPara('perfil'); if (temEscopo('gmail.send')) fazerBackup(); else avisar('Backup cancelado: o envio de e-mail não foi permitido.'); }
   }
 
   // ---------- Início ----------
   (function iniciar() {
-    if (modoDemo) { abrirApp(); return; }
-    const ret = lerRetornoDoGoogle();
+    if (!temGoogle) { ['btn-google', 'txt-google', 'ou-google'].forEach((id) => $(id).classList.add('escondido')); }
+    const ret = temGoogle ? lerRetornoDoGoogle() : null;
+    if (ret && ret.ok) { definirSessao({ modo: 'google' }); guardar.apagar('shape-renovou'); }
     if (ret && ret.erro) {
-      const jaEntrou = !!conta;
+      const jaEntrou = ehGoogle() && !!conta;
       if (jaEntrou && (ret.erro === 'interaction_required' || ret.erro === 'login_required' || ret.erro === 'consent_required')) {
         ultimoErro = 'Toque em "Sincronizar" para entrar de novo no Google.';
         abrirApp(); return;
       }
-      if (jaEntrou && ret.erro === 'access_denied') { abrirApp(); return; } // ex.: recusou a permissão do backup
+      if (jaEntrou && ret.erro === 'access_denied') { abrirApp(); return; }
+      if (!jaEntrou) definirSessao(null);
       mostrar('login');
       $('msg-login').className = 'msg erro';
       $('msg-login').textContent = ret.erro === 'access_denied' ? 'Você cancelou a entrada com o Google.'
@@ -1155,8 +1508,11 @@
         : 'Não foi possível entrar (' + ret.erro + '). Tente de novo.';
       return;
     }
-    if (ret && ret.ok) guardar.apagar('shape-renovou');
-    if (tokenValido() || conta) abrirApp(); else mostrar('login');
+    if (ehLocal() && !usuarioLocal()) definirSessao(null); // usuário apagado
+    if (ehGoogle() && !temGoogle) definirSessao(null);
+    if (ehLocal() || (ehGoogle() && (tokenValido() || conta))) { abrirApp(); return; }
+    definirSessao(null);
+    mostrar('login');
   })();
 
   // Menu de baixo no fim da tela.
