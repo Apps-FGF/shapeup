@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para abrir rápido. Sempre tenta a versão nova primeiro (sem usar cache do navegador).
 // IMPORTANTE: troque o nome do CACHE a cada versão publicada; é isso que faz o aviso de "Nova versão" aparecer.
-const CACHE = 'shapeup-v11-perfil-dieta';
+const CACHE = 'shapeup-v12-refeicoes-treino';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'base.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

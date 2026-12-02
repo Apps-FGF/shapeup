@@ -139,27 +139,36 @@
     </div>
 
     <div class="rotulo">Registro diário <button class="info" data-info="info-reg" aria-label="O que é o registro diário"><svg><use href="#i-info"/></svg></button></div>
-    <p class="info-texto escondido" id="info-reg">Registre diariamente seus treinos, consumo de água, dieta e suplementação.</p>
+    <p class="info-texto escondido" id="info-reg">Registre diariamente seus treinos, consumo de água, refeições e suplementos.</p>
     <div class="grade-reg" id="grade-reg">
       <button class="bloco" data-ir="treino" data-modulo="treino"><svg><use href="#i-treino"/></svg><b>Treino</b><span id="b-treino">—</span></button>
       <button class="bloco" data-ir="hidratacao" data-modulo="hidratacao"><svg><use href="#i-agua"/></svg><b>Água</b><span id="b-agua">—</span><i class="mini-barra"><i id="b-agua-barra"></i></i></button>
-      <button class="bloco" data-ir="dieta" data-modulo="dieta"><svg><use href="#i-dieta"/></svg><b>Dieta</b><span>em breve</span></button>
-      <button class="bloco" data-ir="suplementacao" data-modulo="suplementacao"><svg><use href="#i-suplemento"/></svg><b>Suplemento</b><span>em breve</span></button>
+      <button class="bloco" data-ir="dieta" data-modulo="dieta"><svg><use href="#i-dieta"/></svg><b>Dieta</b><span id="b-dieta">—</span><i class="mini-barra"><i id="b-dieta-barra"></i></i></button>
+      <button class="bloco" data-ir="suplementacao" data-modulo="suplementacao"><svg><use href="#i-suplemento"/></svg><b>Suplemento</b><span id="b-sup">—</span><i class="mini-barra"><i id="b-sup-barra"></i></i></button>
     </div>
   </div>
 
   <!-- ===== Painel ===== -->
   <div data-secao="painel" class="escondido">
-    <section class="card em-breve escondido" id="painel-vazio"><svg class="ic-grande"><use href="#i-painel"/></svg><b>Por enquanto o painel mostra a hidratação.</b><div class="muted pequeno">Ligue <b>Hidratação</b> em <button class="link" data-ir="perfil">Perfil › Acompanhamentos</button> para ver seus gráficos aqui.</div></section>
-    <div id="painel-agua">
-    <div class="filtro">
-      <select id="analise" aria-label="O que analisar">
-        <option value="agua">Consumo de água</option>
-        <option disabled>Treinos (em breve)</option>
-        <option disabled>Dieta (em breve)</option>
-        <option disabled>Suplementação (em breve)</option>
-      </select>
+    <div class="rotulo">Metas de hoje <button class="info" data-info="info-metas" aria-label="Como as metas são calculadas"><svg><use href="#i-info"/></svg></button></div>
+    <div class="info-texto escondido" id="info-metas">
+      <p><b>Água:</b> mínima = peso × 30 ml; recomendada = peso × 35 ml + adicional dos treinos do dia.</p>
+      <p><b>Treino:</b> 150 minutos por semana, o mínimo de atividade moderada da OMS (Diretrizes de atividade física, 2020).</p>
+      <p><b>Proteína:</b> 1,6 g por kg de peso, valor que a meta-análise de Morton e colegas (2018) achou suficiente para ganhar massa muscular; a ISSN indica de 1,4 a 2,0 g/kg para quem treina.</p>
+      <p><b>Fibra:</b> 38 g por dia para homens e 25 g para mulheres até 50 anos (30 g e 21 g depois dos 50), a recomendação do Institute of Medicine dos EUA (cerca de 14 g a cada 1.000 kcal).</p>
+      <p><b>Calorias:</b> gasto do dia = taxa metabólica basal (fórmula de Mifflin-St Jeor, que usa sexo, idade, peso e altura) × 1,2 para as atividades do dia a dia + as calorias ativas dos treinos registrados. Comeu menos que isso = déficit; mais = superávit.</p>
+      <p>Você pode mudar as metas de proteína, fibra e treino em Perfil › Metas.</p>
     </div>
+    <div class="grade-metas" id="painel-metas"></div>
+    <div id="painel-semana-box">
+      <div class="rotulo">Últimos 7 dias</div>
+      <section class="card">
+        <div class="tabela-rola"><table class="tabela tabela-7d"><thead id="p7-cab"></thead><tbody id="p7-corpo"></tbody></table></div>
+        <div class="muted pequeno legenda">Verde = bateu a meta, amarelo = chegou perto (80% ou mais), vermelho = ficou longe. No saldo de calorias, − é déficit e + é superávit. Dias sem refeições registradas ficam com "—".</div>
+      </section>
+    </div>
+    <div id="painel-agua">
+    <div class="rotulo">Água em detalhe</div>
 
     <div class="card destaque escondido" id="aviso-perfil">
       <div>Preencha seu <b>peso no Perfil</b> para o app calcular suas metas de água. Até lá, uso a meta fixa antiga.</div>
@@ -318,6 +327,9 @@
           <div class="esforco" id="t-esforco" role="radiogroup" aria-label="Esforço de 1 a 10"></div>
         </label>
         <label>Observações<input id="t-obs" placeholder="opcional"></label>
+        <div class="editor-ex" id="t-ex"></div>
+        <label class="marcar" id="t-rot-modelo"><input type="checkbox" id="t-salvar-modelo"> Salvar também como treino para repetir</label>
+        <label class="escondido" id="t-rot-nome-modelo">Nome do treino salvo<input id="t-nome-modelo" placeholder="ex.: Treino A – peito e tríceps" maxlength="60"></label>
         <div class="form-botoes">
           <button class="primario" type="submit" id="t-salvar">Salvar treino</button>
           <button class="cinza escondido" type="button" id="t-cancelar">Cancelar</button>
@@ -332,12 +344,22 @@
     </section>
   </div>
 
-  <!-- ===== Dieta / Suplementação (registro do dia) ===== -->
+  <!-- ===== Dieta (refeições do dia) ===== -->
   <div data-secao="dieta" class="escondido">
-    <section class="card em-breve"><svg class="ic-grande"><use href="#i-dieta"/></svg><b>O registro da dieta chega na próxima versão.</b><div class="muted pequeno">Enquanto isso, já dá para cadastrar seus alimentos em <button class="link" data-ir="cad-alimento">Cadastro › Dieta</button>.</div></section>
+    <div class="seletor-dia" data-dia-de="dieta"></div>
+    <section class="card resumo-dia" id="d-resumo"></section>
+    <div id="d-refeicoes"></div>
+    <div class="rotulo">Adicionar refeição</div>
+    <div class="escolhas" id="d-tipos"></div>
+    <div class="muted pequeno legenda">Toque numa refeição e escolha os alimentos (do seu cadastro) e a quantidade em gramas. O app soma calorias, proteína, carboidrato, açúcar, gordura e fibra.</div>
   </div>
+
+  <!-- ===== Suplementação (doses do dia) ===== -->
   <div data-secao="suplementacao" class="escondido">
-    <section class="card em-breve"><svg class="ic-grande"><use href="#i-suplemento"/></svg><b>O registro da suplementação chega na próxima versão.</b><div class="muted pequeno">Enquanto isso, já dá para cadastrar seus suplementos em <button class="link" data-ir="cad-suplemento">Cadastro › Suplemento</button>.</div></section>
+    <div class="seletor-dia" data-dia-de="suplementacao"></div>
+    <section class="card resumo-dia" id="s-resumo"></section>
+    <div id="s-lista"></div>
+    <div class="muted pequeno legenda">Toque em <b>Tomar</b> quando tomar a dose (vale a dose do cadastro, que você pode mudar com − e +). Para incluir ou mudar suplementos, use <button class="link" data-ir="cad-suplemento">Cadastro › Suplemento</button>.</div>
   </div>
 
   <!-- ===== Cadastros (treino, exercício, alimento, suplemento) — montado pelo app.js ===== -->
@@ -379,7 +401,10 @@
           <label>Peso (kg)<input id="p-peso_kg" type="number" inputmode="decimal" step="0.1" min="20" max="300" placeholder="ex.: 78,5" required></label>
         </div>
         <div class="duas">
+          <label>Sexo<select id="p-sexo"><option value="">—</option><option>Masculino</option><option>Feminino</option></select></label>
           <label>Altura (cm)<input id="p-altura_cm" type="number" inputmode="numeric" min="80" max="250" placeholder="ex.: 175"></label>
+        </div>
+        <div class="duas">
           <label>Tempo de treino
             <select id="p-tempo_treino">
               <option value="">—</option>
@@ -391,18 +416,18 @@
               <option>Mais de 5 anos</option>
             </select>
           </label>
+          <label>Condicionamento
+            <select id="p-condicionamento">
+              <option value="">—</option>
+              <option>Sedentário</option><option>Iniciante</option><option>Intermediário</option><option>Avançado</option><option>Atleta</option>
+            </select>
+          </label>
         </div>
         <div class="duas">
           <label>Massa gorda (kg)<input id="p-massa_gorda_kg" type="number" inputmode="decimal" step="0.1" min="0" max="250" placeholder="opcional"></label>
           <label>Massa magra (kg)<input id="p-massa_magra_kg" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="opcional"></label>
         </div>
         <div class="muted pequeno dica-campo" id="p-dica-massa">Preencha uma das duas (a outra é o peso menos ela) ou as duas, como vieram na sua avaliação (bioimpedância, dobras cutâneas…).</div>
-        <label>Condicionamento
-          <select id="p-condicionamento">
-            <option value="">—</option>
-            <option>Sedentário</option><option>Iniciante</option><option>Intermediário</option><option>Avançado</option><option>Atleta</option>
-          </select>
-        </label>
         <label>Objetivo
           <select id="p-objetivo">
             <option value="">—</option>
@@ -413,6 +438,19 @@
         <button class="primario escondido" type="submit" id="btn-salvar-perfil">Salvar alterações</button>
       </form>
     </section>
+    <div class="rotulo">Metas</div>
+    <section class="card">
+      <form id="form-metas" class="formulario">
+        <div class="tres-col">
+          <label>Proteína (g/kg)<input id="m-proteina" type="number" inputmode="decimal" step="0.1" min="0.5" max="4"></label>
+          <label>Fibra (g/dia)<input id="m-fibra" type="number" inputmode="numeric" min="5" max="80"></label>
+          <label>Treino (min/sem.)<input id="m-treino" type="number" inputmode="numeric" min="0" max="2000"></label>
+        </div>
+        <div class="muted pequeno dica-campo" id="m-dica"></div>
+        <button class="primario escondido" type="submit" id="m-salvar">Salvar metas</button>
+      </form>
+    </section>
+
     <div class="rotulo">Histórico</div>
     <section class="card">
       <div class="tabela-rola">
@@ -456,6 +494,15 @@
     <p class="rodape-login"><a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></p>
   </div>
   </div></main>
+</div>
+
+<!-- Folha que sobe de baixo: escolher exercícios, alimentos e quantidades -->
+<div class="folha escondido" id="folha" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
+  <div class="folha-fundo" id="folha-fundo"></div>
+  <div class="folha-caixa">
+    <div class="folha-topo"><b id="folha-titulo"></b><button type="button" class="link" id="folha-fechar">Fechar</button></div>
+    <div class="folha-corpo" id="folha-corpo"></div>
+  </div>
 </div>
 
 <div class="aviso" id="aviso" role="status"></div>

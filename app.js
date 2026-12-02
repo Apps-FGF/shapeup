@@ -26,7 +26,7 @@
     Metas:   ['id', 'modulo', 'tipo', 'valor', 'unidade', 'valida_desde', 'registrado_em'],
     // cada linha = uma atualização do perfil (histórico). imc e % são calculados pelo app e gravados junto.
     Perfil:  ['id', 'idade', 'peso_kg', 'altura_cm', 'tempo_treino', 'condicionamento', 'objetivo', 'registrado_em',
-      'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra'],
+      'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra', 'sexo'],
     // tipo = musculacao | cardio (usado na meta de água); atividade = nome escolhido (Corrida, Musculação…)
     Treinos: ['id', 'dia', 'tipo', 'minutos', 'registrado_em', 'treino_id', 'atividade', 'hora', 'local',
       'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco', 'obs'],
@@ -40,19 +40,28 @@
       'acucar_g', 'fibra_g', 'porcao_g', 'grupo', 'fonte'],
     // dose = texto livre das versões antigas; mg_unidade = mg por cápsula/comprimido
     'Cad Suplementos': ['id', 'nome', 'dose', 'horario', 'obs', 'registrado_em', 'forma', 'mg_unidade', 'unidades_dose'],
-    // escolhas da pessoa: módulos ligados, boas-vindas feita, contatos do relatório
+    // exercícios de um treino registrado (Treinos) ou de um treino salvo (Meus Treinos): treino_id = id do "pai"
+    'Treino Exercicios': ['id', 'treino_id', 'ordem', 'exercicio_id', 'exercicio', 'grupo', 'series', 'repeticoes', 'carga_kg', 'registrado_em'],
+    // cada linha = um alimento comido numa refeição; os nutrientes ficam gravados (mudar o cadastro depois não muda o passado)
+    Refeicoes: ['id', 'dia', 'refeicao', 'alimento_id', 'alimento', 'gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g', 'registrado_em'],
+    // cada linha = uma dose tomada
+    'Suplementos Dia': ['id', 'dia', 'horario', 'suplemento_id', 'suplemento', 'unidades', 'mg', 'registrado_em'],
+    // escolhas da pessoa: módulos ligados, boas-vindas feita, contatos do relatório, metas
     Preferencias:      ['id', 'chave', 'valor', 'registrado_em'],
   };
   // nome da lista no aparelho para cada aba
   const CHAVES = {
     Agua: 'agua', Metas: 'metas', Perfil: 'perfil', Treinos: 'treinos',
     'Meus Treinos': 'meusTreinos', 'Cad Exercicios': 'cadExercicios', 'Cad Alimentos': 'cadAlimentos', 'Cad Suplementos': 'cadSuplementos',
-    Preferencias: 'prefs',
+    Preferencias: 'prefs', 'Treino Exercicios': 'treinoEx', Refeicoes: 'refeicoes', 'Suplementos Dia': 'supDia',
   };
   const NUMEROS = {
     Agua: ['quantidade_ml'], Metas: ['valor'], Perfil: ['idade', 'peso_kg', 'altura_cm', 'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra'], Treinos: ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco'], 'Meus Treinos': ['minutos'],
     'Cad Alimentos': ['kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'acucar_g', 'fibra_g', 'porcao_g'],
     'Cad Suplementos': ['mg_unidade', 'unidades_dose'],
+    'Treino Exercicios': ['ordem', 'series', 'repeticoes', 'carga_kg'],
+    Refeicoes: ['gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g'],
+    'Suplementos Dia': ['unidades', 'mg'],
   };
   // Abas de leitura (fórmulas) para o painel. O app cria uma vez e não mexe mais.
   const ABAS_RESUMO = {
@@ -123,11 +132,13 @@
   const salvarEstado = () => { if (chaveDados()) guardar.gravar(chaveDados(), estado); };
   const listaDe = (tabela) => estado[CHAVES[tabela]];
 
+  let emLote = false; // registrando muitos itens de uma vez: grava no aparelho só no fim
   function registrar(tabela, item) {
     listaDe(tabela).push(item);
     if (ehGoogle()) estado.fila.push({ op: 'add', tabela, item });
-    salvarEstado();
+    if (!emLote) salvarEstado();
   }
+  function emLoteDe(fn) { emLote = true; try { fn(); } finally { emLote = false; salvarEstado(); } }
   function remover(tabela, id) {
     estado[CHAVES[tabela]] = listaDe(tabela).filter((r) => r.id !== id);
     if (ehGoogle()) {
@@ -442,6 +453,8 @@
 
   function irPara(nome) {
     if (nome !== secao && secao.indexOf('cad-') === 0) limparFormCad();
+    if (nome !== secao && (nome === 'dieta' || nome === 'suplementacao')) diaTela[nome] = hoje();
+    fecharFolha();
     secao = SECOES[nome] ? nome : 'home';
     if (MODULO_DA_SECAO[secao] && !moduloAtivo(MODULO_DA_SECAO[secao])) secao = 'home'; // módulo desligado
     guardar.gravar('shape-secao', secao);
@@ -475,8 +488,8 @@
   const MODULOS = [
     { id: 'treino', nome: 'Treino', ic: 'treino', desc: 'Registre seus treinos e acompanhe a semana.' },
     { id: 'hidratacao', nome: 'Hidratação', ic: 'agua', desc: 'Metas de água pelo seu peso e pelos treinos do dia.' },
-    { id: 'dieta', nome: 'Dieta', ic: 'dieta', desc: 'Alimentos comuns já cadastrados (tabela TACO). O registro diário chega em breve.', breve: true },
-    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Cadastre seus suplementos com a dose em mg. O registro diário chega em breve.', breve: true },
+    { id: 'dieta', nome: 'Dieta', ic: 'dieta', desc: 'Registre as refeições e veja calorias, proteína e fibra do dia.' },
+    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Marque as doses que tomou de cada suplemento.' },
   ];
   const MODULO_DA_SECAO = {
     treino: 'treino', 'cad-treino': 'treino', 'cad-exercicio': 'treino', hidratacao: 'hidratacao',
@@ -524,9 +537,7 @@
     ['rot-cad', 'grade-cad'].forEach((id) => $(id).classList.toggle('escondido', !nCad));
     if (!nCad) $('info-cad').classList.add('escondido');
     $('grade-cad').dataset.n = nCad;
-    const agua = at.indexOf('hidratacao') >= 0;
-    $('painel-vazio').classList.toggle('escondido', agua);
-    $('painel-agua').classList.toggle('escondido', !agua);
+    $('painel-agua').classList.toggle('escondido', at.indexOf('hidratacao') < 0);
   }
 
   // ---------- Perfil ----------
@@ -542,7 +553,7 @@
   const perfilAtual = () => { const ps = perfisOrdenados(); return ps.length ? ps[ps.length - 1] : null; };
 
   // ---- Indicadores do perfil (IMC, % de gordura e % de massa magra) ----
-  const CAMPOS_PERFIL = ['idade', 'peso_kg', 'altura_cm', 'massa_gorda_kg', 'massa_magra_kg', 'tempo_treino', 'condicionamento', 'objetivo'];
+  const CAMPOS_PERFIL = ['idade', 'peso_kg', 'altura_cm', 'sexo', 'massa_gorda_kg', 'massa_magra_kg', 'tempo_treino', 'condicionamento', 'objetivo'];
   const arred = (v, casas) => { const f = Math.pow(10, casas); return Math.round(v * f) / f; };
   // massa gorda + massa magra = peso. Se a pessoa informar só uma, a outra é o peso menos ela.
   function indicadores(peso, altura, gorda, magra) {
@@ -641,6 +652,7 @@
 
   function desenharPerfil() {
     preencherPerfil();
+    preencherMetas();
     desenharHistorico();
     desenharModulosPerfil();
     const u = usuarioLocal();
@@ -686,7 +698,7 @@
     const novo = {
       id: novoId(), idade: idade || '', peso_kg: peso, altura_cm: altura || '',
       tempo_treino: $('p-tempo_treino').value, condicionamento: $('p-condicionamento').value, objetivo: $('p-objetivo').value,
-      registrado_em: new Date().toISOString(),
+      registrado_em: new Date().toISOString(), sexo: $('p-sexo').value,
       massa_gorda_kg: r.gorda, massa_magra_kg: r.magra, imc: r.imc, pct_gordura: r.pctG, pct_massa_magra: r.pctM,
     };
     const ant = perfilAtual();
@@ -763,6 +775,7 @@
   $('t-atividade').addEventListener('change', ajustarCampos);
 
   let treinoEditando = null;
+  const editorTreino = criarEditorEx($('t-ex')); // exercícios do treino (séries, repetições e carga)
   const CAMPOS_TREINO = ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'obs', 'local', 'hora', 'dia', 'atividade'];
   function preencherFormTreino(t) {
     CAMPOS_TREINO.forEach((c) => { $('t-' + c).value = t && t[c] !== undefined && t[c] !== '' ? String(t[c]) : ''; });
@@ -770,14 +783,20 @@
     if (!$('t-dia').value) $('t-dia').value = hoje();
     marcarEsforco(t && t.esforco ? Number(t.esforco) : '');
     ajustarCampos();
+    editorTreino.set(t ? (t._exercicios || (t.id ? exerciciosDe(t.id) : [])) : []);
   }
   function limparFormTreino() {
     treinoEditando = null; preencherFormTreino(null);
     const d = new Date(); $('t-hora').value = dd(d.getHours()) + ':' + dd(d.getMinutes());
     $('t-rotulo-form').textContent = 'Registrar treino'; $('t-salvar').textContent = 'Salvar treino';
     $('t-cancelar').classList.add('escondido');
+    $('t-salvar-modelo').checked = false; $('t-nome-modelo').value = ''; $('t-rot-nome-modelo').classList.add('escondido');
   }
   $('t-cancelar').onclick = limparFormTreino;
+  $('t-salvar-modelo').addEventListener('change', () => {
+    $('t-rot-nome-modelo').classList.toggle('escondido', !$('t-salvar-modelo').checked);
+    if ($('t-salvar-modelo').checked) $('t-nome-modelo').focus();
+  });
 
   $('form-treino').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -795,9 +814,21 @@
       distancia_km: (ATIV[atividade] || {}).distancia ? n('t-distancia_km') : '', fc_media: n('t-fc_media') === '' ? '' : Math.round(n('t-fc_media')),
       esforco: Number($('t-esforco').dataset.v) || '', obs: $('t-obs').value.trim(),
     };
-    if (treinoEditando) remover('Treinos', treinoEditando.id);
-    registrar('Treinos', t);
-    const txt = (treinoEditando ? 'Treino alterado' : atividade + ' · ' + min + ' min');
+    const modelo = $('t-salvar-modelo').checked;
+    const nomeModelo = $('t-nome-modelo').value.trim();
+    if (modelo && !nomeModelo) { avisar('Dê um nome ao treino salvo'); $('t-nome-modelo').focus(); return; }
+    const exs = editorTreino.get();
+    emLoteDe(() => {
+      if (treinoEditando) remover('Treinos', treinoEditando.id);
+      registrar('Treinos', t);
+      salvarExercicios(t.id, exs);
+      if (modelo) {
+        const m = { id: novoId(), nome: nomeModelo, atividade, minutos: min, local: t.local, obs: t.obs, registrado_em: new Date().toISOString() };
+        registrar('Meus Treinos', m);
+        salvarExercicios(m.id, exs.map((x) => Object.assign({}, x)));
+      }
+    });
+    const txt = (treinoEditando ? 'Treino alterado' : atividade + ' · ' + min + ' min') + (modelo ? ' e salvo para repetir' : '');
     salvoEscolhido = null; limparFormTreino();
     salvou(txt);
   });
@@ -812,7 +843,7 @@
       const b = el('button', '', m.nome); b.type = 'button'; b.setAttribute('aria-pressed', String(salvoEscolhido === m.id));
       b.onclick = () => {
         salvoEscolhido = m.id;
-        preencherFormTreino({ atividade: m.atividade, minutos: m.minutos, local: m.local, obs: m.obs, dia: hoje() });
+        preencherFormTreino({ atividade: m.atividade, minutos: m.minutos, local: m.local, obs: m.obs, dia: hoje(), _exercicios: exerciciosDe(m.id) });
         const d = new Date(); $('t-hora').value = dd(d.getHours()) + ':' + dd(d.getMinutes());
         desenharSalvos();
       };
@@ -842,6 +873,8 @@
       const quando = (t.dia === hoje() ? 'hoje' : t.dia === somaDias(hoje(), -1) ? 'ontem' : semanaDe(t.dia) + ' ' + diaCurto(t.dia)) + (t.hora ? ' ' + t.hora : '');
       d.appendChild(el('small', '', [quando, t.minutos + ' min', t.kcal_ativas !== '' && t.kcal_ativas !== undefined ? num(t.kcal_ativas) + ' kcal' : '',
         t.distancia_km ? num(t.distancia_km, 2) + ' km' : '', t.fc_media ? t.fc_media + ' bpm' : '', t.esforco ? 'esforço ' + t.esforco : ''].filter(Boolean).join(' · ')));
+      const exs = exerciciosDe(t.id);
+      if (exs.length) d.appendChild(el('small', 'lista-ex-resumo', exs.map((x) => x.exercicio.replace(/ \(.*\)$/, '') + (resumoEx(x) ? ' ' + resumoEx(x) : '')).join(' · ')));
       if (t.obs) d.appendChild(el('small', 'obs-ex', t.obs));
       li.appendChild(d);
       li.onclick = () => {
@@ -855,7 +888,7 @@
         ev.stopPropagation();
         if (!confirm('Apagar ' + nomeAtividade(t) + ' de ' + t.minutos + ' min (' + diaCurto(t.dia) + ')?')) return;
         if (treinoEditando && treinoEditando.id === t.id) limparFormTreino();
-        remover('Treinos', t.id); salvou('Treino apagado');
+        emLoteDe(() => { removerExercicios(t.id); remover('Treinos', t.id); }); salvou('Treino apagado');
       };
       li.appendChild(b);
       lista.appendChild(li);
@@ -865,7 +898,7 @@
   // ---------- Cadastros ----------
   const HORARIOS = ['Ao acordar', 'Café da manhã', 'Almoço', 'Pré-treino', 'Pós-treino', 'Tarde', 'Jantar', 'Antes de dormir'];
   const GRUPOS_MUSC = ['Peitoral', 'Dorsal', 'Ombro', 'Trapézio', 'Bíceps', 'Tríceps', 'Antebraço', 'Abdômen', 'Lombar',
-    'Quadríceps', 'Posteriores', 'Glúteos', 'Adutores', 'Abdutores', 'Panturrilhas', 'Corpo inteiro', 'Cárdio', 'Mobilidade'];
+    'Quadríceps', 'Posteriores', 'Glúteos', 'Adutores', 'Abdutores', 'Panturrilhas', 'Corpo inteiro', 'Aeróbico', 'Mobilidade'];
   const EQUIPAMENTOS = ['Peso do corpo', 'Halteres', 'Barra', 'Máquina', 'Polia / cabo', 'Smith', 'Kettlebell', 'Elástico', 'Banco', 'Bola', 'TRX / suspensão', 'Outro'];
   const GRUPOS_ALI = ['Cereais e pães', 'Feijões e leguminosas', 'Tubérculos', 'Carnes e ovos', 'Peixes', 'Leite e derivados', 'Frutas',
     'Verduras e legumes', 'Gorduras e oleaginosas', 'Outros'];
@@ -897,7 +930,9 @@
         { c: 'local', rot: 'Local', ops: ['Interno', 'Externo'], par: true },
         { c: 'obs', rot: 'Observação', ph: 'opcional' },
       ],
-      resumo: (i) => [i.atividade, i.minutos ? i.minutos + ' min' : '', i.local].filter(Boolean).join(' · ') },
+      exercicios: true,
+      resumo: (i) => { const n = exerciciosDe(i.id).length; return [i.atividade, i.minutos ? i.minutos + ' min' : '', i.local, n ? n + (n === 1 ? ' exercício' : ' exercícios') : ''].filter(Boolean).join(' · '); },
+      extra: (i) => exerciciosDe(i.id).map((x) => x.exercicio.replace(/ \(.*\)$/, '') + (resumoEx(x) ? ' ' + resumoEx(x) : '')).join(' · ') },
     'cad-exercicio': { tabela: 'Cad Exercicios', novo: 'Novo exercício', lista: 'Exercícios cadastrados', busca: true, filtro: 'grupo', ordemFiltro: GRUPOS_MUSC,
       vazio: 'Nenhum exercício cadastrado ainda. Ex.: "Supino reto", "Agachamento livre".',
       campos: [
@@ -963,6 +998,7 @@
   }
   let editandoCad = null; // item sendo editado
 
+  let editorCad = null;     // exercícios de um treino salvo (Cadastro › Treino)
   let cadBusca = '';        // texto da busca na lista
   let cadFiltro = '';       // grupo escolhido nos filtros
   function limparFormCad() { editandoCad = null; cadBusca = ''; cadFiltro = ''; $('cad-busca').value = ''; $('form-cad').dataset.de = ''; abrirFormCad(false); }
@@ -1001,6 +1037,7 @@
       } else { par = null; f.appendChild(lab); }
     });
     if (def.dica) f.appendChild(el('div', 'muted pequeno dica-campo', def.dica));
+    if (def.exercicios) { const box = el('div', 'editor-ex'); f.appendChild(box); editorCad = criarEditorEx(box); }
     const bs = el('div', 'form-botoes');
     const salvar = el('button', 'primario', 'Salvar'); salvar.type = 'submit'; salvar.id = 'cad-salvar';
     const cancelar = el('button', 'cinza', 'Cancelar'); cancelar.type = 'button'; cancelar.id = 'cad-cancelar';
@@ -1015,6 +1052,7 @@
       if (item && cp.c === 'porcao_g' && !(Number(v) > 0)) v = gramasDaPorcao(item) || '';
       $('cad-' + cp.c).value = v === undefined || v === null ? '' : String(v);
     });
+    if (def.exercicios && editorCad) editorCad.set(item ? exerciciosDe(item.id) : []);
     $('cad-rotulo-form').textContent = item ? 'Editar: ' + item.nome : def.novo;
     $('cad-salvar').textContent = item ? 'Salvar alterações' : 'Salvar';
   }
@@ -1037,8 +1075,11 @@
     }
     if (def.tabela === 'Cad Suplementos') item.dose = doseSup(item);
     item.registrado_em = new Date().toISOString();
-    if (editandoCad) remover(def.tabela, editandoCad.id);
-    registrar(def.tabela, item);
+    emLoteDe(() => {
+      if (editandoCad) remover(def.tabela, editandoCad.id);
+      registrar(def.tabela, item);
+      if (def.exercicios && editorCad) salvarExercicios(item.id, editorCad.get());
+    });
     const txt = editandoCad ? 'Alterado' : 'Cadastrado';
     editandoCad = null; preencherFormCad(def, null); abrirFormCad(false);
     salvou(txt);
@@ -1110,7 +1151,7 @@
       ap.onclick = () => {
         if (!confirm('Apagar "' + i.nome + '"?')) return;
         if (editandoCad && editandoCad.id === i.id) { editandoCad = null; preencherFormCad(def, null); abrirFormCad(false); }
-        remover(def.tabela, i.id); salvou('Apagado');
+        emLoteDe(() => { if (def.exercicios) removerExercicios(i.id); remover(def.tabela, i.id); }); salvou('Apagado');
       };
       ac.appendChild(ed); ac.appendChild(ap); li.appendChild(ac);
       lista.appendChild(li);
@@ -1121,7 +1162,9 @@
   // Os ids são fixos, então dois aparelhos que fizerem isso ao mesmo tempo não duplicam a lista.
   function semearCadastros() {
     const B = window.SHAPE_BASE;
-    if (!B || pref('base_cadastros', '') >= String(B.versao)) return false;
+    if (!B) return;
+    emLoteDe(() => semearExercicios(B));
+    if (pref('base_cadastros', '') >= String(B.versao)) return false;
     const agora = new Date().toISOString();
     const slug = (t) => semAcento(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const tem = (tabela, id) => listaDe(tabela).some((x) => x.id === id);
@@ -1140,6 +1183,168 @@
     });
     definirPref('base_cadastros', String(B.versao));
     return true;
+  }
+  // os 336 exercícios da planilha do Fernando (entram uma vez; dá para editar e apagar)
+  function semearExercicios(B) {
+    if (!B.exercicios || pref('base_exercicios', '') >= String(B.versaoExercicios)) return;
+    const agora = new Date().toISOString();
+    const ja = {}; listaDe('Cad Exercicios').forEach((x) => { ja[x.id] = 1; });
+    B.exercicios.forEach((e) => {
+      const id = 'base-ex-' + e[0];
+      if (ja[id]) return;
+      registrar('Cad Exercicios', { id, nome: e[2], grupo: e[1], obs: '', registrado_em: agora, variacao: '', pegada: e[3], equipamento: e[4], nivel: e[5], categoria: e[6] });
+    });
+    definirPref('base_exercicios', String(B.versaoExercicios));
+  }
+
+  // ---------- Folha que sobe de baixo (escolher exercícios, alimentos, quantidades) ----------
+  let aoFecharFolha = null;
+  function abrirFolha(titulo, montar, aoFechar) {
+    $('folha-titulo').textContent = titulo;
+    const c = $('folha-corpo'); c.innerHTML = ''; c.scrollTop = 0;
+    aoFecharFolha = aoFechar || null;
+    montar(c);
+    $('folha').classList.remove('escondido');
+  }
+  function fecharFolha() {
+    if ($('folha').classList.contains('escondido')) return;
+    $('folha').classList.add('escondido'); $('folha-corpo').innerHTML = '';
+    const f = aoFecharFolha; aoFecharFolha = null; if (f) f();
+  }
+  $('folha-fechar').onclick = fecharFolha;
+  $('folha-fundo').onclick = fecharFolha;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharFolha(); });
+
+  // lista com busca e filtro por grupo, usada nas folhas
+  // o = { itens, grupo(i), ordem: [grupos], nome(i), detalhe(i), aoTocar(i, li), marca(i) }
+  function listaComBusca(box, o) {
+    const busca = el('input', 'busca'); busca.type = 'search'; busca.placeholder = 'Buscar'; busca.autocomplete = 'off';
+    const chips = el('div', 'escolhas filtros');
+    const ul = el('ul', 'lista-escolha');
+    box.appendChild(busca); box.appendChild(chips); box.appendChild(ul);
+    let filtro = '';
+    const grupos = o.ordem.filter((g) => o.itens.some((i) => o.grupo(i) === g))
+      .concat(o.itens.map(o.grupo).filter((g, k, a) => g && o.ordem.indexOf(g) < 0 && a.indexOf(g) === k));
+    function chipsDesenhar() {
+      chips.innerHTML = '';
+      if (grupos.length < 2) return;
+      ['Todos'].concat(grupos).forEach((g) => {
+        const b = el('button', '', g); b.type = 'button';
+        b.setAttribute('aria-pressed', String(g === 'Todos' ? !filtro : filtro === g));
+        b.onclick = () => { filtro = g === 'Todos' ? '' : g; busca.value = ''; chipsDesenhar(); desenhar(); };
+        chips.appendChild(b);
+      });
+    }
+    function desenhar() {
+      const q = semAcento(busca.value).trim();
+      const lista = o.itens.filter((i) => (!filtro || o.grupo(i) === filtro) && (!q || q.split(/\s+/).every((p) => semAcento(o.nome(i) + ' ' + (o.detalhe(i) || '')).indexOf(p) >= 0)))
+        .sort((a, b) => {
+          const ga = o.ordem.indexOf(o.grupo(a)), gb = o.ordem.indexOf(o.grupo(b));
+          return ((ga < 0 ? 99 : ga) - (gb < 0 ? 99 : gb)) || String(o.nome(a)).localeCompare(String(o.nome(b)), 'pt-BR');
+        });
+      ul.innerHTML = '';
+      if (!lista.length) ul.appendChild(el('li', 'vazio', o.itens.length ? 'Nada encontrado.' : (o.vazio || 'Nada cadastrado ainda.')));
+      let g0 = null;
+      lista.slice(0, 200).forEach((i) => {
+        if (!filtro && !q && grupos.length > 1 && o.grupo(i) !== g0) { g0 = o.grupo(i); ul.appendChild(el('li', 'titulo-grupo', g0 || 'Outros')); }
+        const li = el('li', 'item-clica');
+        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', o.nome(i)));
+        const d = o.detalhe(i); if (d) t.appendChild(el('small', '', d));
+        li.appendChild(t);
+        const m = el('span', 'marca-escolha', o.marca ? o.marca(i) : '›'); li.appendChild(m);
+        li.onclick = () => o.aoTocar(i, li, m);
+        ul.appendChild(li);
+      });
+      if (lista.length > 200) ul.appendChild(el('li', 'vazio', 'Mostrando 200 de ' + lista.length + '. Use a busca para achar o resto.'));
+    }
+    busca.addEventListener('input', () => { if (busca.value.trim() && filtro) { filtro = ''; chipsDesenhar(); } desenhar(); });
+    chipsDesenhar(); desenhar();
+    return { desenhar };
+  }
+
+  // ---------- Exercícios de um treino ----------
+  const exerciciosDe = (paiId) => estado.treinoEx.filter((x) => x.treino_id === paiId).sort((a, b) => a.ordem - b.ordem);
+  function removerExercicios(paiId) { exerciciosDe(paiId).forEach((x) => remover('Treino Exercicios', x.id)); }
+  function salvarExercicios(paiId, itens) {
+    removerExercicios(paiId);
+    const agora = new Date().toISOString();
+    itens.forEach((x, k) => registrar('Treino Exercicios', {
+      id: novoId(), treino_id: paiId, ordem: k + 1, exercicio_id: x.exercicio_id || '', exercicio: x.exercicio, grupo: x.grupo || '',
+      series: x.series === '' ? '' : x.series, repeticoes: x.repeticoes === '' ? '' : x.repeticoes, carga_kg: x.carga_kg === '' ? '' : x.carga_kg, registrado_em: agora,
+    }));
+  }
+  const nomeExercicio = (e) => e.nome + (e.equipamento ? ' (' + e.equipamento.toLowerCase() + ')' : '');
+  // a última vez que a pessoa fez esse exercício (para já sugerir séries, repetições e carga)
+  function ultimoDoExercicio(exId) {
+    const ts = {}; estado.treinos.forEach((t) => { ts[t.id] = t.dia + (t.hora || ''); });
+    const xs = estado.treinoEx.filter((x) => x.exercicio_id === exId && ts[x.treino_id]).sort((a, b) => (ts[a.treino_id] < ts[b.treino_id] ? 1 : -1));
+    return xs[0] || null;
+  }
+  const resumoEx = (x) => [x.series && x.repeticoes ? x.series + '×' + x.repeticoes : x.series ? x.series + ' séries' : x.repeticoes ? x.repeticoes + ' rep.' : '',
+    x.carga_kg ? numBR(x.carga_kg) + ' kg' : ''].filter(Boolean).join(' · ');
+
+  function criarEditorEx(box) {
+    let itens = [];
+    box.innerHTML = '';
+    const cab = el('div', 'sub-rotulo'); cab.textContent = 'Exercícios'; cab.appendChild(el('span', 'muted', ' (opcional)'));
+    const ul = el('ul', 'lista-ex');
+    const add = el('button', 'cinza largo com-icone'); add.type = 'button';
+    add.innerHTML = '<svg><use href="#i-mais"/></svg><span>Adicionar exercícios</span>';
+    box.appendChild(cab); box.appendChild(ul); box.appendChild(add);
+    const campo = (x, c, rot, ph) => {
+      const l = el('label', 'mini', rot);
+      const i = el('input'); i.type = 'number'; i.inputMode = c === 'carga_kg' ? 'decimal' : 'numeric'; i.min = '0'; i.step = 'any'; i.placeholder = ph;
+      i.value = x[c] === '' || x[c] === undefined ? '' : String(x[c]);
+      i.addEventListener('input', () => { const v = String(i.value).replace(',', '.'); x[c] = v === '' ? '' : Math.max(0, Number(v)) || 0; });
+      l.appendChild(i); return l;
+    };
+    function desenhar() {
+      ul.innerHTML = '';
+      itens.forEach((x, k) => {
+        const li = el('li', 'item-ex');
+        const topo = el('div', 'ex-topo');
+        topo.appendChild(el('span', 'ex-num', String(k + 1)));
+        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', x.exercicio)); if (x.grupo) t.appendChild(el('small', '', x.grupo));
+        topo.appendChild(t);
+        const ac = el('div', 'acoes');
+        if (k > 0) { const up = el('button', '', '↑'); up.type = 'button'; up.setAttribute('aria-label', 'Subir'); up.onclick = () => { itens.splice(k - 1, 0, itens.splice(k, 1)[0]); desenhar(); }; ac.appendChild(up); }
+        const ap = el('button', '', '✕'); ap.type = 'button'; ap.setAttribute('aria-label', 'Tirar ' + x.exercicio);
+        ap.onclick = () => { itens.splice(k, 1); desenhar(); };
+        ac.appendChild(ap); topo.appendChild(ac); li.appendChild(topo);
+        const nums = el('div', 'ex-nums');
+        nums.appendChild(campo(x, 'series', 'Séries', '3')); nums.appendChild(campo(x, 'repeticoes', 'Repetições', '12')); nums.appendChild(campo(x, 'carga_kg', 'Carga (kg)', 'opcional'));
+        li.appendChild(nums);
+        ul.appendChild(li);
+      });
+      add.querySelector('span').textContent = itens.length ? 'Adicionar mais exercícios' : 'Adicionar exercícios';
+    }
+    add.onclick = () => abrirSeletorEx((e) => {
+      const u = ultimoDoExercicio(e.id);
+      itens.push({ exercicio_id: e.id, exercicio: nomeExercicio(e), grupo: e.grupo, series: u ? u.series : 3, repeticoes: u ? u.repeticoes : 12, carga_kg: u ? u.carga_kg : '' });
+      desenhar();
+    }, () => itens.filter((x) => x.exercicio_id).map((x) => x.exercicio_id));
+    desenhar();
+    return {
+      get: () => itens.map((x) => Object.assign({}, x)),
+      set: (arr) => { itens = (arr || []).map((x) => ({ exercicio_id: x.exercicio_id, exercicio: x.exercicio, grupo: x.grupo, series: x.series, repeticoes: x.repeticoes, carga_kg: x.carga_kg })); desenhar(); },
+    };
+  }
+
+  // folha para escolher exercícios: cada toque adiciona um; "Pronto" fecha
+  function abrirSeletorEx(aoEscolher, jaEscolhidos) {
+    let n = 0;
+    abrirFolha('Adicionar exercícios', (c) => {
+      const ja = jaEscolhidos();
+      listaComBusca(c, {
+        itens: listaDe('Cad Exercicios'), grupo: (e) => e.grupo || 'Outros', ordem: GRUPOS_MUSC,
+        nome: (e) => e.nome, detalhe: (e) => [e.equipamento, e.pegada].filter(Boolean).join(' · '),
+        vazio: 'Nenhum exercício cadastrado. Cadastre em Início › Cadastro › Exercício.',
+        marca: (e) => (ja.indexOf(e.id) >= 0 ? '✓' : '+'),
+        aoTocar: (e, li, m) => { aoEscolher(e); n++; m.textContent = '✓'; li.classList.add('escolhido'); pronto.textContent = 'Pronto (' + n + (n === 1 ? ' adicionado)' : ' adicionados)'); },
+      });
+      const pronto = el('button', 'primario largo folha-pronto', 'Pronto'); pronto.type = 'button'; pronto.onclick = fecharFolha;
+      c.appendChild(pronto);
+    });
   }
 
   // ---------- Hidratação ----------
@@ -1172,6 +1377,7 @@
     ruim: { nome: 'Ruim', icone: '✕', cls: 'ruim' },
     bom: { nome: 'Bom', icone: '!', cls: 'bom' },
     excelente: { nome: 'Excelente', icone: '✓', cls: 'excelente' },
+    neutro: { nome: '', icone: '•', cls: 'neutro' },
   };
   const situacao = (total, m) => (total >= m.recomendada ? 'excelente' : total >= m.minima ? 'bom' : 'ruim');
   function chip(sit, nome) {
@@ -1312,7 +1518,405 @@
     const a = adicionalPorTreino(hoje());
     const nsem = estado.treinos.filter((t) => t.dia >= inicioSemana(hoje())).length;
     $('b-treino').textContent = a.treinos.length ? '✓ ' + a.minutos + ' min hoje' : nsem ? nsem + ' na semana' : 'nada hoje';
+    const t = totaisDieta(hoje()); const md = metasDia(hoje());
+    $('b-dieta').textContent = t.n ? num(t.kcal) + ' kcal · ' + num(t.proteina_g) + ' g prot.' : 'nada hoje';
+    $('b-dieta-barra').style.width = (md.proteina ? Math.min(100, (t.proteina_g / md.proteina) * 100) : 0) + '%';
+    const sups = listaDe('Cad Suplementos'); const tom = sups.filter((sp) => estado.supDia.some((x) => x.dia === hoje() && x.suplemento_id === sp.id)).length;
+    $('b-sup').textContent = sups.length ? tom + ' de ' + sups.length + ' hoje' : 'nada cadastrado';
+    $('b-sup-barra').style.width = (sups.length ? (tom / sups.length) * 100 : 0) + '%';
   }
+
+  // ---------- Metas do dia (proteína, fibra, treino e calorias) ----------
+  // Proteína: 1,6 g/kg (Morton et al., 2018; ISSN: 1,4 a 2,0 g/kg). Fibra: Institute of Medicine (2005), 38 g homens / 25 g mulheres
+  // até 50 anos, 30 g / 21 g depois. Treino: OMS (2020), 150 min/semana. Gasto: TMB de Mifflin-St Jeor (1990) × 1,2 + calorias ativas dos treinos.
+  const prefNum = (c) => { const v = pref(c, ''); return v === '' ? null : Number(v); };
+  function fibraPadrao(p) {
+    if (!p || !p.sexo) return 30;
+    const mais50 = Number(p.idade) > 50;
+    return p.sexo === 'Feminino' ? (mais50 ? 21 : 25) : (mais50 ? 30 : 38);
+  }
+  function tmbDe(p) {
+    if (!p || !(p.peso_kg > 0) || !(p.altura_cm > 0) || !(p.idade > 0) || !p.sexo) return null;
+    return 10 * p.peso_kg + 6.25 * p.altura_cm - 5 * p.idade + (p.sexo === 'Masculino' ? 5 : -161);
+  }
+  function metasDia(dia) {
+    const p = perfilNoDia(dia);
+    const gkg = prefNum('meta_proteina_gkg') || 1.6;
+    const tmb = tmbDe(p);
+    const ativas = estado.treinos.filter((t) => t.dia === dia).reduce((a, t) => a + (Number(t.kcal_ativas) || 0), 0);
+    return {
+      perfil: p, gkg,
+      proteina: p && p.peso_kg ? Math.round(p.peso_kg * gkg) : null,
+      fibra: prefNum('meta_fibra_g') || fibraPadrao(p),
+      treinoMin: prefNum('meta_treino_min') === null ? 150 : prefNum('meta_treino_min'),
+      tmb: tmb ? Math.round(tmb) : null, ativas,
+      gasto: tmb ? Math.round(tmb * 1.2 + ativas) : null,
+    };
+  }
+  const NUTS = ['kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g'];
+  function totaisDieta(dia) {
+    const r = { n: 0 }; NUTS.forEach((c) => { r[c] = 0; });
+    estado.refeicoes.filter((x) => x.dia === dia).forEach((x) => { r.n++; NUTS.forEach((c) => { r[c] += Number(x[c]) || 0; }); });
+    return r;
+  }
+  const minutosSemana = (dia) => { const ini = inicioSemana(dia); return estado.treinos.filter((t) => t.dia >= ini && t.dia <= dia).reduce((a, t) => a + (Number(t.minutos) || 0), 0); };
+  const sitPct = (v, meta) => (!meta ? null : v >= meta ? 'excelente' : v >= meta * 0.8 ? 'bom' : 'ruim');
+  // saldo de calorias: o que é bom depende do objetivo
+  function sitSaldo(saldo, p) {
+    const obj = p && p.objetivo;
+    const deficit = saldo < -100, superavit = saldo > 100;
+    const nome = deficit ? 'Déficit' : superavit ? 'Superávit' : 'Equilíbrio';
+    let cls = 'neutro';
+    if (obj === 'Emagrecimento') cls = deficit ? 'excelente' : superavit ? 'ruim' : 'bom';
+    else if (obj === 'Hipertrofia') cls = superavit ? 'excelente' : deficit ? 'bom' : 'excelente';
+    return { nome, cls };
+  }
+  const kcalTxt = (v) => num(Math.round(v)) + ' kcal';
+
+  // seletor de dia (‹ data ›) das telas de dieta e suplementação
+  const diaTela = { dieta: hoje(), suplementacao: hoje() };
+  function desenharSeletorDia(qual) {
+    const box = document.querySelector('[data-dia-de="' + qual + '"]');
+    if (diaTela[qual] > hoje()) diaTela[qual] = hoje();
+    box.innerHTML = '';
+    const d = diaTela[qual];
+    const ant = el('button', 'cinza quadradinho', '‹'); ant.type = 'button'; ant.setAttribute('aria-label', 'Dia anterior');
+    ant.onclick = () => { diaTela[qual] = somaDias(d, -1); desenhar(); };
+    const prox = el('button', 'cinza quadradinho', '›'); prox.type = 'button'; prox.setAttribute('aria-label', 'Próximo dia'); prox.disabled = d >= hoje();
+    prox.onclick = () => { diaTela[qual] = somaDias(d, 1); desenhar(); };
+    const meio = el('label', 'dia-meio');
+    const nome = d === hoje() ? 'Hoje' : d === somaDias(hoje(), -1) ? 'Ontem' : semanaDe(d);
+    meio.appendChild(el('b', '', nome + ', ' + new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '')));
+    const inp = el('input'); inp.type = 'date'; inp.max = hoje(); inp.value = d; inp.className = 'dia-escondido'; inp.setAttribute('aria-label', 'Escolher dia');
+    inp.addEventListener('change', () => { if (inp.value) { diaTela[qual] = inp.value; desenhar(); } });
+    meio.appendChild(inp);
+    box.appendChild(ant); box.appendChild(meio); box.appendChild(prox);
+  }
+
+  // ---------- Dieta: refeições do dia ----------
+  const REFEICOES = ['Café da manhã', 'Lanche da manhã', 'Almoço', 'Lanche da tarde', 'Pré-treino', 'Pós-treino', 'Jantar', 'Ceia'];
+  const refeicoesVazias = {}; // refeição criada agora, ainda sem alimento: { dia: [nomes] }
+  const porGrama = (a, c) => { const g = gramasDaPorcao(a); return g > 0 && a[c] !== '' && a[c] !== undefined ? Number(a[c]) / g : 0; };
+
+  function quadroNutri(box, t, metas) {
+    box.innerHTML = '';
+    const grade = el('div', 'resumo-nutri');
+    const item = (rot, v, un, meta, cls) => {
+      const d = el('div', 'rn' + (cls ? ' ' + cls : ''));
+      d.appendChild(el('small', '', rot));
+      d.appendChild(el('b', '', num(v, v < 10 && un === 'g' ? 1 : 0) + (un ? ' ' + un : '')));
+      if (meta) {
+        d.appendChild(el('small', 'rn-meta', 'meta ' + num(meta) + (un ? ' ' + un : '')));
+        const b = el('i', 'mini-barra'); const f = el('i'); f.style.width = Math.min(100, (v / meta) * 100) + '%';
+        f.className = 'enche-' + (sitPct(v, meta) || 'ruim'); b.appendChild(f); d.appendChild(b);
+      }
+      grade.appendChild(d);
+    };
+    item('Calorias', t.kcal, 'kcal', null, 'destaque');
+    item('Proteína', t.proteina_g, 'g', metas.proteina);
+    item('Fibra', t.fibra_g, 'g', metas.fibra);
+    item('Carboidrato', t.carbo_g, 'g');
+    item('Açúcar', t.acucar_g, 'g');
+    item('Gordura', t.gordura_g, 'g');
+    box.appendChild(grade);
+    const linha = el('div', 'saldo-linha');
+    if (metas.gasto) {
+      const saldo = t.kcal - metas.gasto;
+      linha.appendChild(el('span', '', 'Gasto estimado ' + kcalTxt(metas.gasto)));
+      if (t.n) { const sc = sitSaldo(saldo, metas.perfil); const c = chip(sc.cls, sc.nome + ' de ' + kcalTxt(Math.abs(saldo))); linha.appendChild(c); }
+    } else {
+      const b = el('button', 'link', 'Preencha sexo, idade e altura no Perfil'); b.type = 'button'; b.onclick = () => irPara('perfil');
+      linha.appendChild(el('span', '', 'Para calcular o gasto do dia: ')); linha.appendChild(b);
+    }
+    box.appendChild(linha);
+  }
+
+  function desenharDieta() {
+    desenharSeletorDia('dieta');
+    const dia = diaTela.dieta;
+    const linhas = estado.refeicoes.filter((x) => x.dia === dia);
+    quadroNutri($('d-resumo'), totaisDieta(dia), metasDia(dia));
+    // refeições do dia, na ordem do dia
+    const nomes = [];
+    linhas.slice().sort((a, b) => (a.registrado_em < b.registrado_em ? -1 : 1)).forEach((x) => { if (nomes.indexOf(x.refeicao) < 0) nomes.push(x.refeicao); });
+    (refeicoesVazias[dia] || []).forEach((n) => { if (nomes.indexOf(n) < 0) nomes.push(n); });
+    const ordem = (n) => { const i = REFEICOES.indexOf(n); return i < 0 ? 50 : i; };
+    nomes.sort((a, b) => ordem(a) - ordem(b));
+    const box = $('d-refeicoes'); box.innerHTML = '';
+    nomes.forEach((n) => {
+      const doRef = linhas.filter((x) => x.refeicao === n).sort((a, b) => (a.registrado_em < b.registrado_em ? -1 : 1));
+      const tot = doRef.reduce((a, x) => a + (Number(x.kcal) || 0), 0);
+      const prot = doRef.reduce((a, x) => a + (Number(x.proteina_g) || 0), 0);
+      const rot = el('div', 'rotulo'); rot.appendChild(el('span', '', n));
+      rot.appendChild(el('span', 'rot-extra', doRef.length ? kcalTxt(tot) + ' · ' + num(prot, 0) + ' g prot.' : ''));
+      box.appendChild(rot);
+      const card = el('section', 'card card-lista');
+      const ul = el('ul');
+      if (!doRef.length) ul.appendChild(el('li', 'vazio', 'Nenhum alimento ainda.'));
+      doRef.forEach((x) => {
+        const li = el('li', 'item-clica');
+        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', x.alimento));
+        t.appendChild(el('small', '', num(x.gramas) + ' g · ' + kcalTxt(x.kcal) + ' · P ' + num(x.proteina_g, 1) + ' g · C ' + num(x.carbo_g, 1) + ' g · G ' + num(x.gordura_g, 1) + ' g'));
+        li.appendChild(t); li.appendChild(el('span', 'marca-escolha', '›'));
+        li.onclick = () => abrirQuantidade({ linha: x });
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+      const add = el('button', 'cinza largo com-icone'); add.type = 'button'; add.innerHTML = '<svg><use href="#i-mais"/></svg><span>Alimento</span>';
+      add.onclick = () => abrirSeletorAlimento(n);
+      card.appendChild(add);
+      box.appendChild(card);
+    });
+    // botões para criar refeição
+    const tipos = $('d-tipos'); tipos.innerHTML = '';
+    REFEICOES.filter((n) => nomes.indexOf(n) < 0).concat(['Outra…']).forEach((n) => {
+      const b = el('button', '', '+ ' + n); b.type = 'button';
+      b.onclick = () => (n === 'Outra…' ? abrirOutraRefeicao() : novaRefeicao(n));
+      tipos.appendChild(b);
+    });
+  }
+  function novaRefeicao(n) {
+    const dia = diaTela.dieta;
+    refeicoesVazias[dia] = (refeicoesVazias[dia] || []).concat([n]);
+    desenhar();
+    abrirSeletorAlimento(n);
+  }
+  function abrirOutraRefeicao() {
+    abrirFolha('Nova refeição', (c) => {
+      const f = el('form', 'formulario');
+      const l = el('label', '', 'Nome da refeição'); const i = el('input'); i.placeholder = 'ex.: Lanche da noite'; i.maxLength = 30; l.appendChild(i); f.appendChild(l);
+      const b = el('button', 'primario', 'Criar e escolher alimentos'); b.type = 'submit'; f.appendChild(b);
+      f.onsubmit = (e) => { e.preventDefault(); const n = i.value.trim(); if (!n) { i.focus(); return; } fecharFolha(); novaRefeicao(n); };
+      c.appendChild(f); setTimeout(() => i.focus(), 60);
+    });
+  }
+  function abrirSeletorAlimento(refeicao) {
+    abrirFolha(refeicao + ': escolha o alimento', (c) => {
+      listaComBusca(c, {
+        itens: listaDe('Cad Alimentos'), grupo: (a) => a.grupo || 'Outros', ordem: GRUPOS_ALI,
+        nome: (a) => a.nome, detalhe: (a) => { const k = porGrama(a, 'kcal'); return k ? num(k * 100) + ' kcal · ' + num(porGrama(a, 'proteina_g') * 100, 1) + ' g prot. em 100 g' : 'sem valores por grama'; },
+        vazio: 'Nenhum alimento cadastrado. Cadastre em Início › Cadastro › Dieta.',
+        aoTocar: (a) => abrirQuantidade({ alimento: a, refeicao }),
+      });
+    });
+  }
+  // quantidade em gramas de um alimento (novo ou já registrado)
+  function abrirQuantidade(o) {
+    const x = o.linha;
+    const a = x ? listaDe('Cad Alimentos').find((y) => y.id === x.alimento_id) : o.alimento;
+    // por grama: do registro (mantém o valor da época) ou do cadastro
+    const pg = {};
+    NUTS.forEach((c) => { pg[c] = x ? (x.gramas ? (Number(x[c]) || 0) / x.gramas : 0) : porGrama(a, c); });
+    const nome = x ? x.alimento : a.nome;
+    abrirFolha(x ? x.refeicao : o.refeicao, (c) => {
+      c.appendChild(el('div', 'qtd-nome', nome));
+      const f = el('form', 'formulario');
+      const l = el('label', '', 'Quantidade (g)');
+      const i = el('input'); i.type = 'number'; i.inputMode = 'decimal'; i.min = '1'; i.step = 'any'; i.value = x ? String(x.gramas) : '100';
+      l.appendChild(i); f.appendChild(l);
+      const rap = el('div', 'escolhas');
+      [30, 50, 100, 150, 200, 300].forEach((g) => { const b = el('button', '', g + ' g'); b.type = 'button'; b.onclick = () => { i.value = g; prev(); }; rap.appendChild(b); });
+      f.appendChild(rap);
+      const pv = el('div', 'nutri'); f.appendChild(pv);
+      function prev() {
+        const g = Number(String(i.value).replace(',', '.')) || 0;
+        pv.innerHTML = '';
+        [['kcal', 'Calorias', 'kcal'], ['proteina_g', 'Proteína', 'g'], ['carbo_g', 'Carboidrato', 'g'], ['acucar_g', 'Açúcar', 'g'], ['gordura_g', 'Gordura', 'g'], ['fibra_g', 'Fibra', 'g']].forEach(([cc, rot, un]) => {
+          const d = el('div'); d.appendChild(el('b', '', num(pg[cc] * g, cc === 'kcal' ? 0 : 1))); d.appendChild(el('small', '', rot + ' (' + un + ')')); pv.appendChild(d);
+        });
+      }
+      i.addEventListener('input', prev); prev();
+      const bs = el('div', 'form-botoes');
+      const ok = el('button', 'primario', x ? 'Salvar' : 'Adicionar'); ok.type = 'submit'; bs.appendChild(ok);
+      if (x) {
+        const ap = el('button', 'cinza perigo', 'Apagar'); ap.type = 'button';
+        ap.onclick = () => { remover('Refeicoes', x.id); fecharFolha(); salvou('Alimento tirado'); };
+        bs.appendChild(ap);
+      } else {
+        const v = el('button', 'cinza', 'Voltar'); v.type = 'button'; v.onclick = () => abrirSeletorAlimento(o.refeicao); bs.appendChild(v);
+      }
+      f.appendChild(bs);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const g = Math.round((Number(String(i.value).replace(',', '.')) || 0) * 10) / 10;
+        if (!(g > 0 && g <= 5000)) { avisar('Informe a quantidade em gramas'); i.focus(); return; }
+        const linha = { id: x ? x.id : novoId(), dia: x ? x.dia : diaTela.dieta, refeicao: x ? x.refeicao : o.refeicao, alimento_id: x ? x.alimento_id : a.id, alimento: nome, gramas: g, registrado_em: x ? x.registrado_em : new Date().toISOString() };
+        NUTS.forEach((cc) => { linha[cc] = Math.round(pg[cc] * g * 10) / 10; });
+        emLoteDe(() => { if (x) remover('Refeicoes', x.id); registrar('Refeicoes', linha); });
+        fecharFolha();
+        salvou(x ? 'Quantidade alterada' : nome.split(',')[0] + ' · ' + num(g) + ' g');
+      };
+      c.appendChild(f);
+      setTimeout(() => { i.focus(); i.select(); }, 80);
+    });
+  }
+
+  // ---------- Suplementação: doses do dia ----------
+  const unidadesSel = {}; // quantas unidades a pessoa vai marcar (− / +) por suplemento
+  function desenharSuplementacao() {
+    desenharSeletorDia('suplementacao');
+    const dia = diaTela.suplementacao;
+    const sups = listaDe('Cad Suplementos').slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const doses = estado.supDia.filter((x) => x.dia === dia);
+    const tomados = sups.filter((sp) => doses.some((x) => x.suplemento_id === sp.id)).length;
+    const r = $('s-resumo'); r.innerHTML = '';
+    const big = el('div', 'sup-resumo');
+    big.appendChild(el('b', '', tomados + ' de ' + sups.length));
+    big.appendChild(el('span', '', sups.length === 1 ? 'suplemento tomado' : 'suplementos tomados'));
+    r.appendChild(big);
+    const barra = el('i', 'mini-barra larga'); const f = el('i'); f.style.width = (sups.length ? (tomados / sups.length) * 100 : 0) + '%'; f.className = 'enche-' + (sitPct(tomados, sups.length) || 'ruim'); barra.appendChild(f); r.appendChild(barra);
+
+    const box = $('s-lista'); box.innerHTML = '';
+    if (!sups.length) { box.appendChild(el('section', 'card vazio-card', 'Nenhum suplemento cadastrado ainda.')); return; }
+    const grupos = HORARIOS.concat(['']);
+    grupos.forEach((h) => {
+      const doH = sups.filter((sp) => (HORARIOS.indexOf(sp.horario) >= 0 ? sp.horario : '') === h);
+      if (!doH.length) return;
+      box.appendChild(el('div', 'rotulo', h || 'Sem horário definido'));
+      const card = el('section', 'card card-lista'); const ul = el('ul');
+      doH.forEach((sp) => {
+        const li = el('li', 'li-sup');
+        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', sp.nome)); t.appendChild(el('small', '', doseSup(sp) || 'dose não informada'));
+        li.appendChild(t);
+        const meus = doses.filter((x) => x.suplemento_id === sp.id);
+        const ac = el('div', 'sup-acoes');
+        if (meus.length) {
+          meus.forEach((x) => {
+            const u = UNID_FORMA[sp.forma] || ['unidade', 'unidades'];
+            const tag = el('span', 'tomado', '✓ ' + num(x.unidades) + ' ' + u[x.unidades === 1 ? 0 : 1] + (x.mg ? ' · ' + num(x.mg) + ' mg' : '') + ' · ' + horaDe(x.registrado_em));
+            const des = el('button', '', '✕'); des.type = 'button'; des.setAttribute('aria-label', 'Desfazer');
+            des.onclick = () => { remover('Suplementos Dia', x.id); salvou('Dose desfeita'); };
+            const w = el('div', 'tomado-linha'); w.appendChild(tag); w.appendChild(des); ac.appendChild(w);
+          });
+        } else {
+          const n0 = unidadesSel[sp.id] || Number(sp.unidades_dose) || 1;
+          const step = el('div', 'passo');
+          const menos = el('button', '', '−'); menos.type = 'button'; menos.setAttribute('aria-label', 'Menos');
+          const qt = el('span', '', String(n0));
+          const mais = el('button', '', '+'); mais.type = 'button'; mais.setAttribute('aria-label', 'Mais');
+          menos.onclick = () => { unidadesSel[sp.id] = Math.max(1, n0 - 1); desenhar(); };
+          mais.onclick = () => { unidadesSel[sp.id] = Math.min(20, n0 + 1); desenhar(); };
+          step.appendChild(menos); step.appendChild(qt); step.appendChild(mais);
+          const tomar = el('button', 'primario pequeno-btn', 'Tomar'); tomar.type = 'button';
+          tomar.onclick = () => {
+            registrar('Suplementos Dia', { id: novoId(), dia, horario: sp.horario || '', suplemento_id: sp.id, suplemento: sp.nome, unidades: n0, mg: (Number(sp.mg_unidade) || 0) * n0, registrado_em: new Date().toISOString() });
+            delete unidadesSel[sp.id];
+            salvou(sp.nome + ' tomado');
+          };
+          ac.appendChild(step); ac.appendChild(tomar);
+        }
+        li.appendChild(ac); ul.appendChild(li);
+      });
+      card.appendChild(ul); box.appendChild(card);
+    });
+  }
+
+  // ---------- Painel: metas de hoje ----------
+  function cartaoMeta(box, o) {
+    const c = el('button', 'card meta-card'); c.type = 'button';
+    if (o.ir) c.onclick = () => irPara(o.ir);
+    const topo = el('div', 'meta-topo');
+    topo.innerHTML = '<svg><use href="#i-' + o.ic + '"/></svg>';
+    topo.appendChild(el('span', '', o.titulo));
+    c.appendChild(topo);
+    const lv = el('div', 'meta-linha'); lv.appendChild(el('span', 'meta-valor', o.valor));
+    if (o.sit) lv.appendChild(chip(o.sit.cls || o.sit, o.sit.nome));
+    c.appendChild(lv);
+    if (o.sub) c.appendChild(el('div', 'meta-sub', o.sub));
+    if (o.pct !== undefined && o.pct !== null) {
+      const b = el('i', 'mini-barra larga'); const f = el('i'); f.style.width = Math.min(100, o.pct * 100) + '%';
+      f.className = 'enche-' + (o.sit ? (o.sit.cls || o.sit) : 'neutro'); b.appendChild(f); c.appendChild(b);
+    }
+    box.appendChild(c);
+  }
+  function desenharMetasPainel() {
+    const dia = hoje(); const m = metasDia(dia); const at = modulosAtivos();
+    const box = $('painel-metas'); box.innerHTML = '';
+    if (at.indexOf('hidratacao') >= 0) {
+      const ma = metasDoDia(dia); const tot = totalDoDia(dia);
+      cartaoMeta(box, { ic: 'agua', titulo: 'Água', ir: 'hidratacao', valor: fmt(tot), sub: 'de ' + fmt(ma.recomendada) + ' (mínima ' + fmt(ma.minima) + ')',
+        pct: ma.recomendada ? tot / ma.recomendada : 0, sit: situacao(tot, ma) });
+    }
+    if (at.indexOf('treino') >= 0) {
+      const ms = minutosSemana(dia); const hojeMin = estado.treinos.filter((t) => t.dia === dia).reduce((a, t) => a + (Number(t.minutos) || 0), 0);
+      // compara com o esperado até hoje (ex.: quarta-feira = 3/7 da meta da semana)
+      const diasSem = ((new Date(dia + 'T12:00:00').getDay() + 6) % 7) + 1;
+      const esperado = m.treinoMin * diasSem / 7;
+      const sitT = ms >= m.treinoMin ? 'excelente' : (sitPct(ms, esperado) || 'excelente');
+      cartaoMeta(box, { ic: 'treino', titulo: 'Treino (semana)', ir: 'treino', valor: num(ms) + ' min',
+        sub: 'meta ' + num(m.treinoMin) + ' min · ' + (ms >= m.treinoMin ? 'meta batida!' : sitT === 'excelente' ? 'no ritmo' : 'faltam ' + num(m.treinoMin - ms) + ' min'),
+        pct: m.treinoMin ? ms / m.treinoMin : 1, sit: { cls: sitT, nome: sitT === 'excelente' ? (ms >= m.treinoMin ? 'Batida' : 'No ritmo') : sitT === 'bom' ? 'Quase' : 'Atrasado' } });
+    }
+    if (at.indexOf('dieta') >= 0) {
+      const t = totaisDieta(dia);
+      cartaoMeta(box, { ic: 'dieta', titulo: 'Proteína', ir: 'dieta', valor: num(t.proteina_g) + ' g',
+        sub: m.proteina ? 'de ' + num(m.proteina) + ' g (' + num(m.gkg, 1) + ' g por kg)' : 'informe o peso no Perfil', pct: m.proteina ? t.proteina_g / m.proteina : null, sit: m.proteina ? sitPct(t.proteina_g, m.proteina) : null });
+      cartaoMeta(box, { ic: 'dieta', titulo: 'Fibra', ir: 'dieta', valor: num(t.fibra_g) + ' g', sub: 'de ' + num(m.fibra) + ' g', pct: t.fibra_g / m.fibra, sit: sitPct(t.fibra_g, m.fibra) });
+      if (m.gasto && t.n) {
+        const saldo = t.kcal - m.gasto; const sc = sitSaldo(saldo, m.perfil);
+        cartaoMeta(box, { ic: 'dieta', titulo: 'Calorias', ir: 'dieta', valor: (saldo > 0 ? '+' : saldo < 0 ? '−' : '') + kcalTxt(Math.abs(saldo)),
+          sub: 'comeu ' + kcalTxt(t.kcal) + ' · gasto estimado ' + kcalTxt(m.gasto) + (m.ativas ? ' (' + kcalTxt(m.ativas) + ' de treino)' : ''), sit: sc });
+      } else {
+        cartaoMeta(box, { ic: 'dieta', titulo: 'Calorias', ir: m.gasto ? 'dieta' : 'perfil', valor: t.n ? kcalTxt(t.kcal) : '—',
+          sub: !m.gasto ? 'Preencha sexo, idade e altura no Perfil para calcular o gasto do dia' : 'Registre as refeições para ver se está em déficit ou superávit' });
+      }
+    }
+    if (!box.children.length) box.appendChild(el('section', 'card vazio-card', 'Ligue algum acompanhamento em Perfil › Acompanhamentos.'));
+    desenhar7Dias(at);
+  }
+  function desenhar7Dias(at) {
+    const cols = [['Dia']];
+    const temAgua = at.indexOf('hidratacao') >= 0, temTreino = at.indexOf('treino') >= 0, temDieta = at.indexOf('dieta') >= 0;
+    if (temAgua) cols.push(['Água']); if (temTreino) cols.push(['Treino']);
+    if (temDieta) { cols.push(['Prot.']); cols.push(['Fibra']); cols.push(['Saldo']); }
+    $('painel-semana-box').classList.toggle('escondido', cols.length < 2);
+    const cab = $('p7-cab'); cab.innerHTML = ''; const tr0 = el('tr');
+    cols.forEach((c, k) => tr0.appendChild(el('th', k ? 'num' : '', c[0]))); cab.appendChild(tr0);
+    const tb = $('p7-corpo'); tb.innerHTML = '';
+    for (let i = 0; i < 7; i++) {
+      const d = somaDias(hoje(), -i); const m = metasDia(d);
+      const tr = el('tr', i === 0 ? 'hoje' : '');
+      tr.appendChild(el('td', '', i === 0 ? 'hoje' : semanaDe(d) + ' ' + diaCurto(d)));
+      const cel = (txt, sit) => tr.appendChild(el('td', 'num' + (sit ? ' t-' + { excelente: 'exc', bom: 'bom', ruim: 'ruim', neutro: 'neutro' }[sit] : ''), txt));
+      if (temAgua) { const ma = metasDoDia(d); const t = totalDoDia(d); cel(t ? litros(t) : '—', t ? situacao(t, ma) : null); }
+      if (temTreino) { const mn = estado.treinos.filter((t) => t.dia === d).reduce((a, t) => a + (Number(t.minutos) || 0), 0); cel(mn ? mn + ' min' : '—', mn ? 'excelente' : null); }
+      if (temDieta) {
+        const t = totaisDieta(d);
+        if (!t.n) { cel('—'); cel('—'); cel('—'); }
+        else {
+          cel(num(t.proteina_g) + ' g', m.proteina ? sitPct(t.proteina_g, m.proteina) : null);
+          cel(num(t.fibra_g) + ' g', sitPct(t.fibra_g, m.fibra));
+          if (m.gasto) { const sd = Math.round(t.kcal - m.gasto); cel((sd > 0 ? '+' : sd < 0 ? '−' : '') + num(Math.abs(sd)), sitSaldo(sd, m.perfil).cls); } else cel('—');
+        }
+      }
+      tb.appendChild(tr);
+    }
+  }
+
+  // ---------- Perfil: metas ----------
+  function preencherMetas() {
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#form-metas')) return;
+    const m = metasDia(hoje());
+    $('m-proteina').value = pref('meta_proteina_gkg', ''); $('m-proteina').placeholder = '1,6';
+    $('m-fibra').value = pref('meta_fibra_g', ''); $('m-fibra').placeholder = String(fibraPadrao(m.perfil));
+    $('m-treino').value = pref('meta_treino_min', ''); $('m-treino').placeholder = '150';
+    $('m-dica').textContent = 'Em branco = valor padrão. Hoje: proteína ' + (m.proteina ? num(m.proteina) + ' g/dia (' + num(m.gkg, 1) + ' g × ' + num(m.perfil.peso_kg, 1) + ' kg)' : '— (falta o peso)') +
+      ' · fibra ' + num(m.fibra) + ' g/dia · treino ' + num(m.treinoMin) + ' min/semana.' +
+      (m.tmb ? ' Seu metabolismo basal estimado: ' + kcalTxt(m.tmb) + ' (Mifflin-St Jeor).' : ' Preencha sexo, idade e altura para o app estimar seu gasto de calorias.');
+    $('m-salvar').classList.add('escondido');
+  }
+  ['input', 'change'].forEach((ev) => $('form-metas').addEventListener(ev, () => $('m-salvar').classList.remove('escondido')));
+  $('form-metas').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = (id) => String($(id).value).replace(',', '.').trim();
+    const p = v('m-proteina'), f = v('m-fibra'), t = v('m-treino');
+    if (p && !(Number(p) >= 0.5 && Number(p) <= 4)) { avisar('Proteína: entre 0,5 e 4 g por kg'); return; }
+    if (f && !(Number(f) >= 5 && Number(f) <= 80)) { avisar('Fibra: entre 5 e 80 g por dia'); return; }
+    if (t && !(Number(t) >= 0 && Number(t) <= 2000)) { avisar('Treino: minutos por semana (ex.: 150)'); return; }
+    [['meta_proteina_gkg', p], ['meta_fibra_g', f], ['meta_treino_min', t]].forEach(([k, val]) => { if (val !== pref(k, '')) definirPref(k, val); });
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    salvou('Metas salvas');
+  });
 
   // ---------- Painel ----------
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1437,6 +2041,7 @@
   }
 
   function desenharPainel() {
+    desenharMetasPainel();
     $('aviso-perfil').classList.toggle('escondido', !!perfilNoDia(hoje()));
     desenharRosca(); desenharMes(); desenharSemana();
   }
@@ -1593,6 +2198,8 @@
     else if (secao === 'home') desenharHome();
     else if (secao === 'hidratacao') desenharHidratacao();
     else if (secao === 'treino') desenharTreinos();
+    else if (secao === 'dieta') desenharDieta();
+    else if (secao === 'suplementacao') desenharSuplementacao();
     else if (secao === 'perfil') desenharPerfil();
     else if (CADASTROS[secao]) desenharCadastro();
   }
@@ -1693,7 +2300,7 @@
   function abrirBoasVindas() {
     emBoasVindas = true;
     const p = pref('modulos', null);
-    bvLigados = p === null ? ['treino', 'hidratacao'] : p.split(',').filter(Boolean);
+    bvLigados = p === null ? MODULOS.map((m) => m.id) : p.split(',').filter(Boolean);
     const u = usuarioLocal();
     const nome = ((u ? u.nome : (conta && conta.nome)) || '').split(' ')[0];
     $('bv-ola').textContent = nome ? 'Boas-vindas, ' + nome + '!' : 'Boas-vindas!';
