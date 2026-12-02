@@ -19,6 +19,10 @@
 (function () {
   'use strict';
 
+  // app travado sem zoom (o iOS ignora user-scalable=no no Safari, então bloqueia o gesto de pinça aqui)
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+
   // ---------- Estrutura da planilha ----------
   const NOME_PLANILHA = 'Shape - dados';
   const TABELAS = {
@@ -37,13 +41,13 @@
     'Cad Exercicios':  ['id', 'nome', 'grupo', 'obs', 'registrado_em', 'variacao', 'pegada', 'equipamento', 'nivel', 'categoria'],
     // valores nutricionais para porcao_g gramas (o app mostra por grama); porcao = texto livre das versões antigas
     'Cad Alimentos':   ['id', 'nome', 'porcao', 'kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'registrado_em',
-      'acucar_g', 'fibra_g', 'porcao_g', 'grupo', 'fonte'],
+      'acucar_g', 'fibra_g', 'porcao_g', 'grupo', 'fonte', 'acucar_add_g'],
     // dose = texto livre das versões antigas; mg_unidade = mg por cápsula/comprimido
     'Cad Suplementos': ['id', 'nome', 'dose', 'horario', 'obs', 'registrado_em', 'forma', 'mg_unidade', 'unidades_dose'],
     // exercícios de um treino registrado (Treinos) ou de um treino salvo (Meus Treinos): treino_id = id do "pai"
     'Treino Exercicios': ['id', 'treino_id', 'ordem', 'exercicio_id', 'exercicio', 'grupo', 'series', 'repeticoes', 'carga_kg', 'registrado_em'],
     // cada linha = um alimento comido numa refeição; os nutrientes ficam gravados (mudar o cadastro depois não muda o passado)
-    Refeicoes: ['id', 'dia', 'refeicao', 'alimento_id', 'alimento', 'gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g', 'registrado_em'],
+    Refeicoes: ['id', 'dia', 'refeicao', 'alimento_id', 'alimento', 'gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g', 'registrado_em', 'acucar_add_g'],
     // cada linha = uma dose tomada
     'Suplementos Dia': ['id', 'dia', 'horario', 'suplemento_id', 'suplemento', 'unidades', 'mg', 'registrado_em'],
     // escolhas da pessoa: módulos ligados, boas-vindas feita, contatos do relatório, metas
@@ -57,10 +61,10 @@
   };
   const NUMEROS = {
     Agua: ['quantidade_ml'], Metas: ['valor'], Perfil: ['idade', 'peso_kg', 'altura_cm', 'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra'], Treinos: ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco'], 'Meus Treinos': ['minutos'],
-    'Cad Alimentos': ['kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'acucar_g', 'fibra_g', 'porcao_g'],
+    'Cad Alimentos': ['kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'acucar_g', 'acucar_add_g', 'fibra_g', 'porcao_g'],
     'Cad Suplementos': ['mg_unidade', 'unidades_dose'],
     'Treino Exercicios': ['ordem', 'series', 'repeticoes', 'carga_kg'],
-    Refeicoes: ['gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g'],
+    Refeicoes: ['gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'acucar_add_g', 'gordura_g', 'fibra_g'],
     'Suplementos Dia': ['unidades', 'mg'],
   };
   // Abas de leitura (fórmulas) para o painel. O app cria uma vez e não mexe mais.
@@ -901,7 +905,7 @@
     'Quadríceps', 'Posteriores', 'Glúteos', 'Adutores', 'Abdutores', 'Panturrilhas', 'Corpo inteiro', 'Aeróbico', 'Mobilidade'];
   const EQUIPAMENTOS = ['Peso do corpo', 'Halteres', 'Barra', 'Máquina', 'Polia / cabo', 'Smith', 'Kettlebell', 'Elástico', 'Banco', 'Bola', 'TRX / suspensão', 'Outro'];
   const GRUPOS_ALI = ['Cereais e pães', 'Feijões e leguminosas', 'Tubérculos', 'Carnes e ovos', 'Peixes', 'Leite e derivados', 'Frutas',
-    'Verduras e legumes', 'Gorduras e oleaginosas', 'Outros'];
+    'Verduras e legumes', 'Gorduras e oleaginosas', 'Bebidas', 'Outros'];
   const FORMAS_SUP = ['Cápsula', 'Cápsula gelatinosa', 'Comprimido', 'Pó', 'Líquido', 'Sachê', 'Goma'];
   const UNID_FORMA = { 'Cápsula': ['cápsula', 'cápsulas'], 'Cápsula gelatinosa': ['cápsula', 'cápsulas'], 'Comprimido': ['comprimido', 'comprimidos'],
     'Pó': ['medida', 'medidas'], 'Líquido': ['dose', 'doses'], 'Sachê': ['sachê', 'sachês'], 'Goma': ['goma', 'gomas'] };
@@ -949,17 +953,18 @@
       nota: 'Valores por 1 grama do alimento como está no nome (cru, cozido…). Para uma refeição, multiplique pelos gramas: 150 g de arroz branco cozido = 150 × 1,28 = 192 kcal.',
       campos: [
         { c: 'nome', rot: 'Alimento', ph: 'ex.: Arroz integral, cozido', obrig: true },
-        { c: 'grupo', rot: 'Grupo', ops: GRUPOS_ALI, par: true },
+        { c: 'grupo', rot: 'Grupo', ops: GRUPOS_ALI },
         { c: 'porcao_g', rot: 'Valores para (g)', num: true, ph: '100', padrao: 100, par: true },
         { c: 'kcal', rot: 'Calorias (kcal)', num: true, par: true },
         { c: 'proteina_g', rot: 'Proteína (g)', num: true, par: true },
         { c: 'carbo_g', rot: 'Carboidrato (g)', num: true, par: true },
-        { c: 'acucar_g', rot: 'Açúcar (g)', num: true, par: true },
         { c: 'gordura_g', rot: 'Gordura (g)', num: true, par: true },
         { c: 'fibra_g', rot: 'Fibra (g)', num: true, par: true },
+        { c: 'acucar_g', rot: 'Açúcar total (g)', num: true, par: true },
+        { c: 'acucar_add_g', rot: 'Açúcar adicionado (g)', num: true, par: true },
         { c: 'fonte', rot: 'Fonte', ph: 'ex.: rótulo da embalagem, TACO' },
       ],
-      dica: 'Copie do rótulo ou de uma tabela: informe para quantos gramas são os valores (o rótulo costuma usar a porção ou 100 g). O app converte para valores por grama.',
+      dica: 'Copie do rótulo ou de uma tabela: informe para quantos gramas são os valores (o rótulo costuma usar a porção ou 100 g). O app converte para valores por grama. Açúcar total inclui o natural do alimento (fruta, leite); o adicionado é o que entrou na receita (açúcar, mel, xarope), e vem separado no rótulo.',
       item: desenharItemAlimento },
     'cad-suplemento': { tabela: 'Cad Suplementos', novo: 'Novo suplemento', lista: 'Suplementos cadastrados', vazio: 'Nenhum suplemento cadastrado ainda.',
       campos: [
@@ -990,6 +995,8 @@
         grade.appendChild(d);
       });
       t.appendChild(grade);
+      const ad = i.acucar_add_g === '' || i.acucar_add_g === undefined ? null : Number(i.acucar_add_g) / g;
+      t.appendChild(el('small', 'ali-add', ad === null ? 'Açúcar adicionado: não informado (veja o rótulo)' : ad > 0 ? 'Açúcar adicionado: ' + ad.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' g por grama' : 'Sem açúcar adicionado'));
     } else {
       t.appendChild(el('small', '', [i.porcao, i.kcal !== '' ? i.kcal + ' kcal' : ''].filter(Boolean).join(' · ') + ' · informe "Valores para (g)" para ver por grama'));
     }
@@ -1072,6 +1079,7 @@
       if (!(item.porcao_g > 0)) item.porcao_g = 100;
       item.porcao = item.porcao_g + ' g';
       if (item.acucar_g !== '' && item.carbo_g !== '' && item.acucar_g > item.carbo_g) { avisar('O açúcar faz parte do carboidrato: não pode ser maior que ele'); $('cad-acucar_g').focus(); return; }
+      if (item.acucar_add_g !== '' && item.acucar_g !== '' && item.acucar_add_g > item.acucar_g) { avisar('O açúcar adicionado faz parte do açúcar total: não pode ser maior que ele'); $('cad-acucar_add_g').focus(); return; }
     }
     if (def.tabela === 'Cad Suplementos') item.dose = doseSup(item);
     item.registrado_em = new Date().toISOString();
@@ -1168,13 +1176,25 @@
     const agora = new Date().toISOString();
     const slug = (t) => semAcento(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const tem = (tabela, id) => listaDe(tabela).some((x) => x.id === id);
-    B.alimentos.forEach((a) => {
+    const ja = Number(pref('base_cadastros', '0')) || 0; // versão que esta pessoa já recebeu
+    emLoteDe(() => B.alimentos.forEach((a) => {
       const id = 'base-ali-' + slug(a[0]);
-      if (tem('Cad Alimentos', id)) return;
+      const add = a[9] === null || a[9] === undefined ? '' : a[9];
+      const velho = listaDe('Cad Alimentos').find((x) => x.id === id);
+      if (velho) {
+        // versão 2: preenche só o açúcar adicionado que ficou vazio (não mexe no que a pessoa editou)
+        if ((velho.acucar_add_g === '' || velho.acucar_add_g === undefined) && add !== '') {
+          const g = gramasDaPorcao(velho) || 100;
+          remover('Cad Alimentos', id);
+          registrar('Cad Alimentos', Object.assign({}, velho, { acucar_add_g: Math.round(add * g) / 100 }));
+        }
+        return;
+      }
+      if ((a[10] || 1) <= ja) return; // já recebeu este alimento e apagou: não volta
       registrar('Cad Alimentos', { id, nome: a[0], grupo: a[1], porcao: '100 g', porcao_g: 100, kcal: a[2], proteina_g: a[3], carbo_g: a[4],
-        acucar_g: a[5], gordura_g: a[6], fibra_g: a[7], fonte: a[8], registrado_em: agora });
-    });
-    B.suplementos.forEach((x) => {
+        acucar_g: a[5], acucar_add_g: add, gordura_g: a[6], fibra_g: a[7], fonte: a[8], registrado_em: agora });
+    }));
+    if (ja < 1) B.suplementos.forEach((x) => {
       const id = 'base-sup-' + slug(x[0]);
       if (tem('Cad Suplementos', id) || listaDe('Cad Suplementos').some((y) => semAcento(y.nome) === semAcento(x[0]))) return;
       const it = { id, nome: x[0], forma: x[1], mg_unidade: x[2], unidades_dose: x[3], horario: '', obs: x[4], registrado_em: agora };
@@ -1553,7 +1573,7 @@
       gasto: tmb ? Math.round(tmb * 1.2 + ativas) : null,
     };
   }
-  const NUTS = ['kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g'];
+  const NUTS = ['kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'acucar_add_g', 'gordura_g', 'fibra_g'];
   function totaisDieta(dia) {
     const r = { n: 0 }; NUTS.forEach((c) => { r[c] = 0; });
     estado.refeicoes.filter((x) => x.dia === dia).forEach((x) => { r.n++; NUTS.forEach((c) => { r[c] += Number(x[c]) || 0; }); });
@@ -1617,6 +1637,11 @@
     item('Fibra', t.fibra_g, 'g', metas.fibra);
     item('Carboidrato', t.carbo_g, 'g');
     item('Açúcar', t.acucar_g, 'g');
+    { const cel = grade.lastChild; const lim = metas.gasto ? Math.round(metas.gasto * 0.1 / 4) : null;
+      const adv = num(t.acucar_add_g, t.acucar_add_g < 10 ? 1 : 0);
+      cel.appendChild(el('small', 'rn-meta', lim ? 'adicionado ' + adv + ' de ' + lim + ' g' : 'adicionado ' + adv + ' g'));
+      if (lim) { const b = el('i', 'mini-barra'); const f = el('i'); f.style.width = Math.min(100, (t.acucar_add_g / lim) * 100) + '%';
+        f.className = 'enche-' + (t.acucar_add_g <= lim * 0.5 ? 'excelente' : t.acucar_add_g <= lim ? 'bom' : 'ruim'); b.appendChild(f); cel.appendChild(b); } }
     item('Gordura', t.gordura_g, 'g');
     box.appendChild(grade);
     const linha = el('div', 'saldo-linha');
@@ -1707,6 +1732,10 @@
     // por grama: do registro (mantém o valor da época) ou do cadastro
     const pg = {};
     NUTS.forEach((c) => { pg[c] = x ? (x.gramas ? (Number(x[c]) || 0) / x.gramas : 0) : porGrama(a, c); });
+    // açúcar adicionado sem informação (cadastro antigo ou rótulo não informado)
+    const semAdd = x ? (x.acucar_add_g === '' || x.acucar_add_g === undefined) && !!a && (a.acucar_add_g === '' || a.acucar_add_g === undefined)
+      : (a.acucar_add_g === '' || a.acucar_add_g === undefined);
+    if (x && (x.acucar_add_g === '' || x.acucar_add_g === undefined) && a && a.acucar_add_g !== '' && a.acucar_add_g !== undefined) pg.acucar_add_g = porGrama(a, 'acucar_add_g');
     const nome = x ? x.alimento : a.nome;
     abrirFolha(x ? x.refeicao : o.refeicao, (c) => {
       c.appendChild(el('div', 'qtd-nome', nome));
@@ -1722,7 +1751,10 @@
         const g = Number(String(i.value).replace(',', '.')) || 0;
         pv.innerHTML = '';
         [['kcal', 'Calorias', 'kcal'], ['proteina_g', 'Proteína', 'g'], ['carbo_g', 'Carboidrato', 'g'], ['acucar_g', 'Açúcar', 'g'], ['gordura_g', 'Gordura', 'g'], ['fibra_g', 'Fibra', 'g']].forEach(([cc, rot, un]) => {
-          const d = el('div'); d.appendChild(el('b', '', num(pg[cc] * g, cc === 'kcal' ? 0 : 1))); d.appendChild(el('small', '', rot + ' (' + un + ')')); pv.appendChild(d);
+          const d = el('div'); d.appendChild(el('b', '', num(pg[cc] * g, cc === 'kcal' ? 0 : 1)));
+          d.appendChild(el('small', '', rot + ' (' + un + ')'));
+          if (cc === 'acucar_g') d.appendChild(el('small', 'add', semAdd ? 'adicionado: ?' : num(pg.acucar_add_g * g, 1) + ' adicionado'));
+          pv.appendChild(d);
         });
       }
       i.addEventListener('input', prev); prev();
@@ -1742,6 +1774,7 @@
         if (!(g > 0 && g <= 5000)) { avisar('Informe a quantidade em gramas'); i.focus(); return; }
         const linha = { id: x ? x.id : novoId(), dia: x ? x.dia : diaTela.dieta, refeicao: x ? x.refeicao : o.refeicao, alimento_id: x ? x.alimento_id : a.id, alimento: nome, gramas: g, registrado_em: x ? x.registrado_em : new Date().toISOString() };
         NUTS.forEach((cc) => { linha[cc] = Math.round(pg[cc] * g * 10) / 10; });
+        if (semAdd) linha.acucar_add_g = '';
         emLoteDe(() => { if (x) remover('Refeicoes', x.id); registrar('Refeicoes', linha); });
         fecharFolha();
         salvou(x ? 'Quantidade alterada' : nome.split(',')[0] + ' · ' + num(g) + ' g');

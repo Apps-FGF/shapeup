@@ -84,6 +84,10 @@ input, select {
   font: inherit; width: 100%; min-width: 0; padding: 12px; border-radius: 12px;
   border: 1px solid var(--borda); background: var(--campo); color: var(--text);
 }
+/* 16px no mínimo: abaixo disso o Safari do iPhone dá zoom ao tocar no campo */
+input, select, textarea { font-size: 16px; }
+/* sem zoom de toque duplo (o de pinça é travado no app.js) */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input::placeholder { color: #4f6857; }
 input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px #3ccf6e22; }
 .linha { display: flex; gap: 10px; margin-top: 12px; }
@@ -577,3 +581,7 @@ button.meta-card:hover { border-color: var(--borda-forte); }
 .meta-linha .meta-valor { margin-top: 0; }
 .meta-linha .chip { font-size: 11.5px; padding: 1px 8px 1px 3px; }
 .meta-linha .chip-ic { width: 15px; height: 15px; font-size: 10px; }
+
+/* açúcar adicionado */
+.ali-add { display: block; color: var(--muted); margin-top: 4px; }
+.nutri small.add { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
