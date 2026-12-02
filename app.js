@@ -24,27 +24,35 @@
   const TABELAS = {
     Agua:    ['id', 'dia', 'quantidade_ml', 'registrado_em'],
     Metas:   ['id', 'modulo', 'tipo', 'valor', 'unidade', 'valida_desde', 'registrado_em'],
-    Perfil:  ['id', 'idade', 'peso_kg', 'altura_cm', 'tempo_treino', 'condicionamento', 'objetivo', 'registrado_em'],
+    // cada linha = uma atualização do perfil (histórico). imc e % são calculados pelo app e gravados junto.
+    Perfil:  ['id', 'idade', 'peso_kg', 'altura_cm', 'tempo_treino', 'condicionamento', 'objetivo', 'registrado_em',
+      'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra'],
     // tipo = musculacao | cardio (usado na meta de água); atividade = nome escolhido (Corrida, Musculação…)
     Treinos: ['id', 'dia', 'tipo', 'minutos', 'registrado_em', 'treino_id', 'atividade', 'hora', 'local',
       'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco', 'obs'],
     // treinos que a pessoa repete sempre, para registrar com um toque
     'Meus Treinos':    ['id', 'nome', 'atividade', 'minutos', 'local', 'obs', 'registrado_em'],
     // Cadastros (a pessoa monta uma vez e usa no dia a dia)
-    'Cad Alimentos':   ['id', 'nome', 'porcao', 'kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'registrado_em'],
-    'Cad Suplementos': ['id', 'nome', 'dose', 'horario', 'obs', 'registrado_em'],
+    // mesmas colunas da versão com exercícios (V3), para continuar lendo as planilhas antigas
+    'Cad Exercicios':  ['id', 'nome', 'grupo', 'obs', 'registrado_em', 'variacao', 'pegada', 'equipamento', 'nivel', 'categoria'],
+    // valores nutricionais para porcao_g gramas (o app mostra por grama); porcao = texto livre das versões antigas
+    'Cad Alimentos':   ['id', 'nome', 'porcao', 'kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'registrado_em',
+      'acucar_g', 'fibra_g', 'porcao_g', 'grupo', 'fonte'],
+    // dose = texto livre das versões antigas; mg_unidade = mg por cápsula/comprimido
+    'Cad Suplementos': ['id', 'nome', 'dose', 'horario', 'obs', 'registrado_em', 'forma', 'mg_unidade', 'unidades_dose'],
     // escolhas da pessoa: módulos ligados, boas-vindas feita, contatos do relatório
     Preferencias:      ['id', 'chave', 'valor', 'registrado_em'],
   };
   // nome da lista no aparelho para cada aba
   const CHAVES = {
     Agua: 'agua', Metas: 'metas', Perfil: 'perfil', Treinos: 'treinos',
-    'Meus Treinos': 'meusTreinos', 'Cad Alimentos': 'cadAlimentos', 'Cad Suplementos': 'cadSuplementos',
+    'Meus Treinos': 'meusTreinos', 'Cad Exercicios': 'cadExercicios', 'Cad Alimentos': 'cadAlimentos', 'Cad Suplementos': 'cadSuplementos',
     Preferencias: 'prefs',
   };
   const NUMEROS = {
-    Agua: ['quantidade_ml'], Metas: ['valor'], Perfil: ['idade', 'peso_kg', 'altura_cm'], Treinos: ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco'], 'Meus Treinos': ['minutos'],
-    'Cad Alimentos': ['kcal', 'proteina_g', 'carbo_g', 'gordura_g'],
+    Agua: ['quantidade_ml'], Metas: ['valor'], Perfil: ['idade', 'peso_kg', 'altura_cm', 'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra'], Treinos: ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco'], 'Meus Treinos': ['minutos'],
+    'Cad Alimentos': ['kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'acucar_g', 'fibra_g', 'porcao_g'],
+    'Cad Suplementos': ['mg_unidade', 'unidades_dose'],
   };
   // Abas de leitura (fórmulas) para o painel. O app cria uma vez e não mexe mais.
   const ABAS_RESUMO = {
@@ -81,6 +89,7 @@
     apagar(k) { try { localStorage.removeItem(k); } catch (e) { /* */ } },
   };
 
+  // aviso rápido (erros e dicas), logo acima do menu
   let avisoTimer;
   function avisar(txt) {
     const a = $('aviso'); a.textContent = txt; a.classList.add('ver');
@@ -318,7 +327,11 @@
       if (f.op === 'add') dados[f.tabela].push(f.item);
       else dados[f.tabela] = dados[f.tabela].filter((x) => x.id !== f.id);
     });
-    nomes.forEach((t) => { estado[CHAVES[t]] = dados[t]; });
+    // mesmo id repetido (ex.: dois aparelhos criaram o mesmo cadastro pronto): fica só o último
+    nomes.forEach((t) => {
+      const vistos = {}; dados[t].forEach((x, k) => { vistos[x.id] = k; });
+      estado[CHAVES[t]] = dados[t].filter((x, k) => vistos[x.id] === k);
+    });
     salvarEstado();
   }
 
@@ -345,6 +358,7 @@
       await achaOuCriaPlanilha();
       await enviarFila();
       await baixarTudo();
+      semearCadastros(); // primeira vez desta conta: alimentos e suplementos prontos (sobem na próxima volta)
       ultimoErro = '';
       guardar.gravar('shape-sinc', Date.now());
     } catch (e) {
@@ -358,23 +372,39 @@
     }
   }
 
+  // ---------- Linha de status embaixo dos ícones do menu ----------
+  // Só aparece quando a pessoa altera algum valor ("✓ Salvo no seu Google Drive" / "✓ Salvo neste aparelho") e some sozinha.
+  // Fica parada apenas quando há um problema (sem internet com registros esperando, erro do Google).
+  let salvoTxt = '';        // o que foi feito ("+200 ml", "Treino registrado"…)
+  let mostrandoSalvo = false;
+  let salvoTimer = null;
+  function salvou(txt) {
+    salvoTxt = txt || ''; mostrandoSalvo = true;
+    clearTimeout(salvoTimer); salvoTimer = null;
+    if (!ehGoogle()) salvoTimer = setTimeout(esconderSalvo, 3200);
+    desenhar(); atualizarStatus(); sincronizar();
+  }
+  function esconderSalvo() { mostrandoSalvo = false; salvoTimer = null; atualizarStatus(); }
+
   function atualizarStatus() {
-    const st = $('status');
-    if (!ehGoogle()) { desenharStatusLocal(st); return; }
-    const pend = estado.fila.length;
-    let txt;
-    if (sincronizando) txt = 'Sincronizando com o seu Drive…';
-    else if (!navigator.onLine) txt = 'Sem internet. ' + (pend ? pend + ' registro(s) aguardando para subir.' : 'Tudo salvo no aparelho.');
-    else if (ultimoErro) txt = ultimoErro;
-    else if (pend) txt = pend + ' registro(s) aguardando para subir.';
-    else txt = '✓ Salvo no seu Google Drive';
+    const st = $('menu-status');
+    let txt = '', cls = '', acao = null;
+    const pre = salvoTxt ? salvoTxt + ' · ' : '';
+    if (ehGoogle()) {
+      const pend = estado.fila.length;
+      if (!navigator.onLine && pend) { txt = 'Sem internet · ' + pend + (pend === 1 ? ' registro guardado' : ' registros guardados') + ' no aparelho, vão para o Drive depois'; cls = 'pend'; }
+      else if (ultimoErro) { txt = ultimoErro; cls = 'pend'; acao = ['Sincronizar', () => { guardar.apagar('shape-renovou'); irParaGoogle(false); }]; }
+      else if (mostrandoSalvo && (sincronizando || pend)) { txt = pre + 'Salvando no seu Google Drive…'; cls = 'salvando'; }
+      else if (mostrandoSalvo) {
+        txt = pre + '✓ Salvo no seu Google Drive'; cls = 'ok';
+        if (!salvoTimer) salvoTimer = setTimeout(esconderSalvo, 3000);
+      }
+    } else if (ehLocal() && mostrandoSalvo) { txt = pre + '✓ Salvo neste aparelho'; cls = 'ok'; }
     st.innerHTML = '';
-    const s = el('span', pend || ultimoErro ? 'pend' : '', txt);
-    st.appendChild(s);
-    if (ultimoErro) {
-      const b = el('button', 'link', 'Sincronizar');
-      b.onclick = () => { guardar.apagar('shape-renovou'); irParaGoogle(false); }; st.appendChild(b);
-    }
+    st.className = 'menu-status' + (txt ? ' ver ' + cls : '');
+    if (!txt) return;
+    st.appendChild(el('span', '', txt));
+    if (acao) { const b = el('button', 'link', acao[0]); b.type = 'button'; b.onclick = acao[1]; st.appendChild(b); }
   }
 
   // ---------- Telas e menu ----------
@@ -382,7 +412,7 @@
     $('tela-login').classList.toggle('escondido', tela !== 'login');
     $('tela-boas-vindas').classList.toggle('escondido', tela !== 'boas-vindas');
     $('tela-app').classList.toggle('escondido', tela !== 'app');
-    window.scrollTo(0, 0);
+    window.scrollTo(0, 0); $('conteudo').scrollTop = 0;
   }
   $('btn-google').onclick = () => { $('msg-login').className = 'msg'; $('msg-login').textContent = 'Abrindo o Google…'; irParaGoogle(false); };
   $('btn-sair').onclick = () => {
@@ -400,8 +430,9 @@
     dieta: ['Dieta', 'dieta', 'home'],
     suplementacao: ['Suplementação', 'suplemento', 'home'],
     'cad-treino': ['Meus treinos', 'treino', 'home', 'cadastro'],
-    'cad-alimento': ['Cadastro de alimentos', 'dieta', 'home', 'cadastro'],
-    'cad-suplemento': ['Cadastro de suplementos', 'suplemento', 'home', 'cadastro'],
+    'cad-exercicio': ['Exercícios', 'exercicio', 'home', 'cadastro'],
+    'cad-alimento': ['Alimentos', 'dieta', 'home', 'cadastro'],
+    'cad-suplemento': ['Suplementos', 'suplemento', 'home', 'cadastro'],
   };
   // aba do menu que fica acesa em cada tela
   const MENU_DE = (n) => (SECOES[n][2] ? MENU_DE(SECOES[n][2]) : n);
@@ -425,9 +456,8 @@
     $('ic-secao').innerHTML = '<svg' + (icone === 'logo' ? ' class="logo"' : '') + '><use href="#i-' + icone + '"/></svg>';
     $('voltar').classList.toggle('escondido', !pai);
     document.title = secao === 'home' ? 'ShapeUp' : titulo + ' · ShapeUp';
-    window.scrollTo(0, 0);
+    $('conteudo').scrollTop = 0;
     desenhar();
-    setTimeout(colarMenu, 30);
   }
   document.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => irPara(b.dataset.ir); });
   $('voltar').onclick = () => irPara(SECOES[secao][2] || 'home');
@@ -445,11 +475,11 @@
   const MODULOS = [
     { id: 'treino', nome: 'Treino', ic: 'treino', desc: 'Registre seus treinos e acompanhe a semana.' },
     { id: 'hidratacao', nome: 'Hidratação', ic: 'agua', desc: 'Metas de água pelo seu peso e pelos treinos do dia.' },
-    { id: 'dieta', nome: 'Dieta', ic: 'dieta', desc: 'Cadastre seus alimentos. O registro diário chega em breve.', breve: true },
-    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Cadastre seus suplementos. O registro diário chega em breve.', breve: true },
+    { id: 'dieta', nome: 'Dieta', ic: 'dieta', desc: 'Alimentos comuns já cadastrados (tabela TACO). O registro diário chega em breve.', breve: true },
+    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Cadastre seus suplementos com a dose em mg. O registro diário chega em breve.', breve: true },
   ];
   const MODULO_DA_SECAO = {
-    treino: 'treino', 'cad-treino': 'treino', hidratacao: 'hidratacao',
+    treino: 'treino', 'cad-treino': 'treino', 'cad-exercicio': 'treino', hidratacao: 'hidratacao',
     dieta: 'dieta', 'cad-alimento': 'dieta', suplementacao: 'suplementacao', 'cad-suplemento': 'suplementacao',
   };
   const modulosAtivos = () => { const v = pref('modulos', null); return v === null ? MODULOS.map((m) => m.id) : v.split(',').filter(Boolean); };
@@ -482,7 +512,7 @@
       if (!ok) { ch.checked = !ligado; return; }
       const novos = MODULOS.map((x) => x.id).filter((x) => (x === id ? ligado : atuais.indexOf(x) >= 0));
       definirPref('modulos', novos.join(','));
-      aplicarModulos(); atualizarStatus(); avisar(m.nome + (ligado ? ' ativado' : ' desativado')); sincronizar();
+      aplicarModulos(); salvou(m.nome + (ligado ? ' ativado' : ' desativado'));
     });
   }
 
@@ -493,7 +523,7 @@
     const nCad = Array.from($('grade-cad').children).filter((b) => !b.classList.contains('escondido')).length;
     ['rot-cad', 'grade-cad'].forEach((id) => $(id).classList.toggle('escondido', !nCad));
     if (!nCad) $('info-cad').classList.add('escondido');
-    $('grade-cad').classList.toggle('tres', nCad === 3);
+    $('grade-cad').dataset.n = nCad;
     const agua = at.indexOf('hidratacao') >= 0;
     $('painel-vazio').classList.toggle('escondido', agua);
     $('painel-agua').classList.toggle('escondido', !agua);
@@ -511,17 +541,99 @@
   }
   const perfilAtual = () => { const ps = perfisOrdenados(); return ps.length ? ps[ps.length - 1] : null; };
 
+  // ---- Indicadores do perfil (IMC, % de gordura e % de massa magra) ----
+  const CAMPOS_PERFIL = ['idade', 'peso_kg', 'altura_cm', 'massa_gorda_kg', 'massa_magra_kg', 'tempo_treino', 'condicionamento', 'objetivo'];
+  const arred = (v, casas) => { const f = Math.pow(10, casas); return Math.round(v * f) / f; };
+  // massa gorda + massa magra = peso. Se a pessoa informar só uma, a outra é o peso menos ela.
+  function indicadores(peso, altura, gorda, magra) {
+    const r = { imc: '', gorda: '', magra: '', pctG: '', pctM: '', calcG: false, calcM: false };
+    if (peso > 0 && altura > 0) r.imc = arred(peso / Math.pow(altura / 100, 2), 1);
+    if (peso > 0) {
+      if (gorda > 0 && !(magra > 0) && gorda < peso) { magra = arred(peso - gorda, 1); r.calcM = true; }
+      if (magra > 0 && !(gorda > 0) && magra < peso) { gorda = arred(peso - magra, 1); r.calcG = true; }
+      if (gorda > 0) { r.gorda = gorda; r.pctG = arred((gorda / peso) * 100, 1); }
+      if (magra > 0) { r.magra = magra; r.pctM = arred((magra / peso) * 100, 1); }
+    }
+    return r;
+  }
+  function classeImc(imc) {
+    if (!imc) return null;
+    if (imc < 18.5) return { nome: 'Baixo peso', cls: 'bom', pos: 0 };
+    if (imc < 25) return { nome: 'Adequado', cls: 'excelente', pos: 1 };
+    if (imc < 30) return { nome: 'Sobrepeso', cls: 'bom', pos: 2 };
+    return { nome: 'Obesidade', cls: 'ruim', pos: 3 };
+  }
+  const n1 = (v) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const lerNum = (id) => { const v = String($(id).value).replace(',', '.').trim(); return v === '' ? 0 : Number(v) || 0; };
+
+  // mostra os indicadores com o que está digitado agora no formulário (atualiza enquanto digita)
+  function desenharIndicadores() {
+    const r = indicadores(lerNum('p-peso_kg'), lerNum('p-altura_cm'), lerNum('p-massa_gorda_kg'), lerNum('p-massa_magra_kg'));
+    const c = classeImc(r.imc);
+    $('ind-imc').textContent = r.imc ? n1(r.imc) : '—';
+    const t = $('ind-imc-txt'); t.innerHTML = '';
+    if (c) t.appendChild(chip(c.cls, c.nome)); else t.textContent = 'informe peso e altura';
+    $('ind-gord').textContent = r.pctG !== '' ? n1(r.pctG) + '%' : '—';
+    $('ind-gord-txt').textContent = r.pctG !== '' ? n1(r.gorda) + ' kg' + (r.calcG ? ' · calculado' : '') : 'informe a massa gorda';
+    $('ind-magra').textContent = r.pctM !== '' ? n1(r.pctM) + '%' : '—';
+    $('ind-magra-txt').textContent = r.pctM !== '' ? n1(r.magra) + ' kg' + (r.calcM ? ' · calculado' : '') : 'informe a massa magra';
+    // marcador na faixa do IMC (escala de 15 a 40)
+    const m = $('faixa-imc-marca');
+    $('faixa-imc').classList.toggle('escondido', !r.imc);
+    if (r.imc) m.style.left = Math.max(0, Math.min(100, ((r.imc - 15) / 25) * 100)) + '%';
+    // placeholders mostram o valor que o app vai calcular
+    $('p-massa_magra_kg').placeholder = r.calcM ? n1(r.magra) + ' (calculado)' : 'opcional';
+    $('p-massa_gorda_kg').placeholder = r.calcG ? n1(r.gorda) + ' (calculado)' : 'opcional';
+    const g = lerNum('p-massa_gorda_kg'), mg = lerNum('p-massa_magra_kg'), peso = lerNum('p-peso_kg');
+    const dif = g > 0 && mg > 0 && peso > 0 ? arred(g + mg - peso, 1) : 0;
+    $('p-dica-massa').textContent = Math.abs(dif) >= 1
+      ? 'Atenção: gorda + magra = ' + n1(g + mg) + ' kg, mas o peso é ' + n1(peso) + ' kg. Confira os valores (as % usam o peso).'
+      : 'Preencha uma das duas (a outra é o peso menos ela) ou as duas, como vieram na sua avaliação (bioimpedância, dobras cutâneas…).';
+    $('p-dica-massa').classList.toggle('alerta', Math.abs(dif) >= 1);
+  }
+
+  let histTudo = false;
+  function desenharHistorico() {
+    const ps = perfisOrdenados().filter((p) => p.peso_kg > 0).reverse();
+    const tb = $('tab-hist'); tb.innerHTML = '';
+    if (!ps.length) { const tr = el('tr'); const td = el('td', 'vazio', 'Nenhuma atualização ainda.'); td.colSpan = 5; tr.appendChild(td); tb.appendChild(tr); }
+    (histTudo ? ps : ps.slice(0, 8)).forEach((p, i) => {
+      // linhas antigas (antes desta versão) não têm os indicadores gravados: calcula na hora
+      const r = indicadores(p.peso_kg, p.altura_cm, p.massa_gorda_kg, p.massa_magra_kg);
+      const imc = p.imc || r.imc, pg = p.pct_gordura || r.pctG, pm = p.pct_massa_magra || r.pctM;
+      const ant = ps[i + 1];
+      const tr = el('tr');
+      tr.appendChild(el('td', '', new Date(p.registrado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })));
+      const tdp = el('td', 'num', n1(p.peso_kg));
+      if (ant && ant.peso_kg && ant.peso_kg !== p.peso_kg) {
+        const d = arred(p.peso_kg - ant.peso_kg, 1);
+        tdp.appendChild(el('small', 'var ' + (d > 0 ? 'sobe-n' : 'desce-n'), (d > 0 ? ' +' : ' −') + n1(Math.abs(d))));
+      }
+      tr.appendChild(tdp);
+      tr.appendChild(el('td', 'num', imc ? n1(imc) : '—'));
+      tr.appendChild(el('td', 'num', pg ? n1(pg) + '%' : '—'));
+      tr.appendChild(el('td', 'num', pm ? n1(pm) + '%' : '—'));
+      tb.appendChild(tr);
+    });
+    $('hist-mais').classList.toggle('escondido', ps.length <= 8);
+    $('hist-mais').textContent = histTudo ? 'Mostrar menos' : 'Ver tudo (' + ps.length + ')';
+  }
+  $('hist-mais').onclick = () => { histTudo = !histTudo; desenharHistorico(); };
+
   function preencherPerfil() {
     const p = perfilAtual();
-    const campos = ['idade', 'peso_kg', 'altura_cm', 'tempo_treino', 'condicionamento', 'objetivo'];
+    const campos = CAMPOS_PERFIL;
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#form-perfil')) return; // não atrapalha quem está digitando
     campos.forEach((c) => {
       const v = p ? p[c] : '';
       $('p-' + c).value = v === 0 || v === undefined || v === null ? '' : String(v);
     });
+    // se a massa magra foi calculada (gorda + magra = peso), mostra só a gorda; a magra volta a ser calculada
+    if (p && p.massa_gorda_kg > 0 && p.massa_magra_kg > 0 && Math.abs(p.massa_gorda_kg + p.massa_magra_kg - p.peso_kg) < 0.06) $('p-massa_magra_kg').value = '';
     $('perfil-info').textContent = p
       ? 'Última atualização: ' + new Date(p.registrado_em).toLocaleDateString('pt-BR')
       : 'Preencha para o app calcular suas metas de água.';
+    desenharIndicadores();
     $('btn-salvar-perfil').classList.toggle('escondido', !!p && !emBoasVindas);
     $('btn-salvar-perfil').textContent = emBoasVindas ? 'Concluir e começar' : 'Salvar alterações';
     if (emBoasVindas) $('perfil-info').textContent = 'Você pode mudar esses dados quando quiser no Perfil.';
@@ -529,6 +641,7 @@
 
   function desenharPerfil() {
     preencherPerfil();
+    desenharHistorico();
     desenharModulosPerfil();
     const u = usuarioLocal();
     if (ehGoogle()) {
@@ -556,7 +669,7 @@
   }
 
   // o botão de salvar só aparece quando algo foi mudado
-  ['input', 'change'].forEach((ev) => $('form-perfil').addEventListener(ev, () => $('btn-salvar-perfil').classList.remove('escondido')));
+  ['input', 'change'].forEach((ev) => $('form-perfil').addEventListener(ev, () => { $('btn-salvar-perfil').classList.remove('escondido'); desenharIndicadores(); }));
   $('form-perfil').addEventListener('submit', (e) => {
     e.preventDefault();
     const n = (id) => Number(String($(id).value).replace(',', '.'));
@@ -566,17 +679,22 @@
     if (!(peso >= 20 && peso <= 300)) { avisar('Informe o peso em kg (entre 20 e 300)'); $('p-peso_kg').focus(); return; }
     if ($('p-idade').value && !(idade >= 5 && idade <= 120)) { avisar('Idade deve ficar entre 5 e 120 anos'); return; }
     if ($('p-altura_cm').value && !(altura >= 80 && altura <= 250)) { avisar('Altura em centímetros (ex.: 175)'); return; }
+    const gorda = arred(lerNum('p-massa_gorda_kg'), 1), magra = arred(lerNum('p-massa_magra_kg'), 1);
+    if (gorda && !(gorda > 0 && gorda < peso)) { avisar('A massa gorda deve ser menor que o peso'); $('p-massa_gorda_kg').focus(); return; }
+    if (magra && !(magra > 0 && magra <= peso)) { avisar('A massa magra deve ser menor que o peso'); $('p-massa_magra_kg').focus(); return; }
+    const r = indicadores(peso, altura, gorda, magra);
     const novo = {
       id: novoId(), idade: idade || '', peso_kg: peso, altura_cm: altura || '',
       tempo_treino: $('p-tempo_treino').value, condicionamento: $('p-condicionamento').value, objetivo: $('p-objetivo').value,
       registrado_em: new Date().toISOString(),
+      massa_gorda_kg: r.gorda, massa_magra_kg: r.magra, imc: r.imc, pct_gordura: r.pctG, pct_massa_magra: r.pctM,
     };
     const ant = perfilAtual();
-    const igual = ant && ['idade', 'peso_kg', 'altura_cm', 'tempo_treino', 'condicionamento', 'objetivo'].every((c) => String(ant[c] === undefined || ant[c] === null ? '' : ant[c]) === String(novo[c]));
+    const igual = ant && CAMPOS_PERFIL.every((c) => String(ant[c] === undefined || ant[c] === null ? '' : ant[c]) === String(novo[c]));
     if (!igual) registrar('Perfil', novo);
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
     if (emBoasVindas) { concluirBoasVindas(); return; }
-    desenhar(); atualizarStatus(); avisar('Perfil salvo'); sincronizar();
+    salvou('Perfil salvo');
   });
 
   // contatos do relatório
@@ -589,7 +707,7 @@
     if (em !== pref('relatorio_email', '')) definirPref('relatorio_email', em);
     if (wa !== pref('relatorio_whatsapp', '')) definirPref('relatorio_whatsapp', wa);
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
-    $('c-salvar').classList.add('escondido'); atualizarStatus(); avisar('Contatos salvos'); sincronizar();
+    $('c-salvar').classList.add('escondido'); salvou('Contatos salvos');
   });
 
   // ---------- Treinos ----------
@@ -679,9 +797,9 @@
     };
     if (treinoEditando) remover('Treinos', treinoEditando.id);
     registrar('Treinos', t);
-    avisar((treinoEditando ? 'Treino atualizado: ' : '') + atividade + ' · ' + min + ' min');
+    const txt = (treinoEditando ? 'Treino alterado' : atividade + ' · ' + min + ' min');
     salvoEscolhido = null; limparFormTreino();
-    desenhar(); atualizarStatus(); sincronizar();
+    salvou(txt);
   });
 
   // treinos salvos (Cadastro › Treino): um toque preenche o formulário
@@ -737,7 +855,7 @@
         ev.stopPropagation();
         if (!confirm('Apagar ' + nomeAtividade(t) + ' de ' + t.minutos + ' min (' + diaCurto(t.dia) + ')?')) return;
         if (treinoEditando && treinoEditando.id === t.id) limparFormTreino();
-        remover('Treinos', t.id); desenhar(); atualizarStatus(); avisar('Treino apagado'); sincronizar();
+        remover('Treinos', t.id); salvou('Treino apagado');
       };
       li.appendChild(b);
       lista.appendChild(li);
@@ -746,42 +864,122 @@
 
   // ---------- Cadastros ----------
   const HORARIOS = ['Ao acordar', 'Café da manhã', 'Almoço', 'Pré-treino', 'Pós-treino', 'Tarde', 'Jantar', 'Antes de dormir'];
+  const GRUPOS_MUSC = ['Peitoral', 'Dorsal', 'Ombro', 'Trapézio', 'Bíceps', 'Tríceps', 'Antebraço', 'Abdômen', 'Lombar',
+    'Quadríceps', 'Posteriores', 'Glúteos', 'Adutores', 'Abdutores', 'Panturrilhas', 'Corpo inteiro', 'Cárdio', 'Mobilidade'];
+  const EQUIPAMENTOS = ['Peso do corpo', 'Halteres', 'Barra', 'Máquina', 'Polia / cabo', 'Smith', 'Kettlebell', 'Elástico', 'Banco', 'Bola', 'TRX / suspensão', 'Outro'];
+  const GRUPOS_ALI = ['Cereais e pães', 'Feijões e leguminosas', 'Tubérculos', 'Carnes e ovos', 'Peixes', 'Leite e derivados', 'Frutas',
+    'Verduras e legumes', 'Gorduras e oleaginosas', 'Outros'];
+  const FORMAS_SUP = ['Cápsula', 'Cápsula gelatinosa', 'Comprimido', 'Pó', 'Líquido', 'Sachê', 'Goma'];
+  const UNID_FORMA = { 'Cápsula': ['cápsula', 'cápsulas'], 'Cápsula gelatinosa': ['cápsula', 'cápsulas'], 'Comprimido': ['comprimido', 'comprimidos'],
+    'Pó': ['medida', 'medidas'], 'Líquido': ['dose', 'doses'], 'Sachê': ['sachê', 'sachês'], 'Goma': ['goma', 'gomas'] };
+  const numBR = (v, casas) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: casas === undefined ? 1 : casas });
+
+  // valores por grama de um alimento (as colunas guardam o valor da porção de porcao_g gramas)
+  const NUTRI = [['kcal', 'Calorias', 'kcal'], ['proteina_g', 'Proteína', 'g'], ['carbo_g', 'Carboidrato', 'g'], ['acucar_g', 'Açúcar', 'g'], ['gordura_g', 'Gordura', 'g'], ['fibra_g', 'Fibra', 'g']];
+  function gramasDaPorcao(i) {
+    if (Number(i.porcao_g) > 0) return Number(i.porcao_g);
+    const m = String(i.porcao || '').match(/^\s*(\d+(?:[.,]\d+)?)\s*(g|gr|gramas?|ml)\b/i); // versões antigas: "100 g"
+    return m ? Number(m[1].replace(',', '.')) : 0;
+  }
+  function doseSup(i) {
+    const mg = Number(i.mg_unidade) || 0, n = Number(i.unidades_dose) || 1;
+    const u = UNID_FORMA[i.forma] || ['unidade', 'unidades'];
+    if (!mg) return i.dose || '';
+    return n + ' ' + u[n === 1 ? 0 : 1] + ' de ' + numBR(mg, 0) + ' mg' + (n > 1 ? ' = ' + numBR(mg * n, 0) + ' mg por dose' : ' por dose');
+  }
+
   const CADASTROS = {
     'cad-treino': { tabela: 'Meus Treinos', novo: 'Novo treino', lista: 'Treinos salvos', vazio: 'Nenhum treino salvo ainda. Ex.: "Treino A – peito", "Corrida 5 km".',
       campos: [
         { c: 'nome', rot: 'Nome', ph: 'ex.: Treino A – peito e tríceps', obrig: true },
         { c: 'atividade', rot: 'Atividade', ops: NOMES_ATIV, obrig: true },
-        { c: 'minutos', rot: 'Duração de costume (min)', num: true },
-        { c: 'local', rot: 'Local', ops: ['Interno', 'Externo'] },
+        { c: 'minutos', rot: 'Duração de costume (min)', num: true, par: true },
+        { c: 'local', rot: 'Local', ops: ['Interno', 'Externo'], par: true },
         { c: 'obs', rot: 'Observação', ph: 'opcional' },
       ],
       resumo: (i) => [i.atividade, i.minutos ? i.minutos + ' min' : '', i.local].filter(Boolean).join(' · ') },
-    'cad-alimento': { tabela: 'Cad Alimentos', novo: 'Novo alimento', lista: 'Alimentos cadastrados', vazio: 'Nenhum alimento cadastrado ainda.',
+    'cad-exercicio': { tabela: 'Cad Exercicios', novo: 'Novo exercício', lista: 'Exercícios cadastrados', busca: true, filtro: 'grupo', ordemFiltro: GRUPOS_MUSC,
+      vazio: 'Nenhum exercício cadastrado ainda. Ex.: "Supino reto", "Agachamento livre".',
       campos: [
-        { c: 'nome', rot: 'Alimento', ph: 'ex.: Arroz integral', obrig: true },
-        { c: 'porcao', rot: 'Porção', ph: 'ex.: 100 g' },
-        { c: 'kcal', rot: 'Calorias (kcal)', num: true },
-        { c: 'proteina_g', rot: 'Proteína (g)', num: true },
-        { c: 'carbo_g', rot: 'Carboidrato (g)', num: true },
-        { c: 'gordura_g', rot: 'Gordura (g)', num: true },
+        { c: 'nome', rot: 'Nome do exercício', ph: 'ex.: Supino reto', obrig: true },
+        { c: 'grupo', rot: 'Grupo muscular', ops: GRUPOS_MUSC, obrig: true, par: true },
+        { c: 'equipamento', rot: 'Equipamento', ops: EQUIPAMENTOS, par: true },
+        { c: 'variacao', rot: 'Variação / posição', ph: 'ex.: Inclinado, unilateral', par: true },
+        { c: 'nivel', rot: 'Nível', ops: ['Iniciante', 'Intermediário', 'Avançado'], par: true },
+        { c: 'obs', rot: 'Observação', ph: 'opcional (dicas de execução, ajuste da máquina…)' },
       ],
-      resumo: (i) => [i.porcao, i.kcal !== '' ? i.kcal + ' kcal' : '', i.proteina_g !== '' ? i.proteina_g + ' g prot.' : ''].filter(Boolean).join(' · ') },
+      resumo: (i) => [i.grupo, i.variacao, i.equipamento, i.nivel].filter(Boolean).join(' · ') },
+    'cad-alimento': { tabela: 'Cad Alimentos', novo: 'Novo alimento', lista: 'Alimentos cadastrados', busca: true, filtro: 'grupo', ordemFiltro: GRUPOS_ALI,
+      vazio: 'Nenhum alimento cadastrado ainda.',
+      nota: 'Valores por 1 grama do alimento como está no nome (cru, cozido…). Para uma refeição, multiplique pelos gramas: 150 g de arroz branco cozido = 150 × 1,28 = 192 kcal.',
+      campos: [
+        { c: 'nome', rot: 'Alimento', ph: 'ex.: Arroz integral, cozido', obrig: true },
+        { c: 'grupo', rot: 'Grupo', ops: GRUPOS_ALI, par: true },
+        { c: 'porcao_g', rot: 'Valores para (g)', num: true, ph: '100', padrao: 100, par: true },
+        { c: 'kcal', rot: 'Calorias (kcal)', num: true, par: true },
+        { c: 'proteina_g', rot: 'Proteína (g)', num: true, par: true },
+        { c: 'carbo_g', rot: 'Carboidrato (g)', num: true, par: true },
+        { c: 'acucar_g', rot: 'Açúcar (g)', num: true, par: true },
+        { c: 'gordura_g', rot: 'Gordura (g)', num: true, par: true },
+        { c: 'fibra_g', rot: 'Fibra (g)', num: true, par: true },
+        { c: 'fonte', rot: 'Fonte', ph: 'ex.: rótulo da embalagem, TACO' },
+      ],
+      dica: 'Copie do rótulo ou de uma tabela: informe para quantos gramas são os valores (o rótulo costuma usar a porção ou 100 g). O app converte para valores por grama.',
+      item: desenharItemAlimento },
     'cad-suplemento': { tabela: 'Cad Suplementos', novo: 'Novo suplemento', lista: 'Suplementos cadastrados', vazio: 'Nenhum suplemento cadastrado ainda.',
       campos: [
         { c: 'nome', rot: 'Suplemento', ph: 'ex.: Creatina', obrig: true },
-        { c: 'dose', rot: 'Dose', ph: 'ex.: 5 g' },
-        { c: 'horario', rot: 'Quando tomar', ops: HORARIOS },
+        { c: 'forma', rot: 'Forma', ops: FORMAS_SUP, par: true },
+        { c: 'mg_unidade', rot: 'mg por unidade', num: true, ph: 'ex.: 500', par: true },
+        { c: 'unidades_dose', rot: 'Unidades por dose', num: true, ph: '1', padrao: 1, par: true },
+        { c: 'horario', rot: 'Quando tomar', ops: HORARIOS, par: true },
         { c: 'obs', rot: 'Observação', ph: 'opcional' },
       ],
-      resumo: (i) => [i.dose, i.horario].filter(Boolean).join(' · ') },
+      dica: 'Unidade = 1 cápsula, comprimido, medida (pó) ou dose. Para pó, 1 g = 1.000 mg (ex.: 5 g de creatina = 5000 mg).',
+      resumo: (i) => [doseSup(i), i.horario].filter(Boolean).join(' · '),
+      extra: (i) => i.obs },
   };
+
+  function desenharItemAlimento(i, li) {
+    li.classList.add('li-ali');
+    const t = el('div', 'item-txt ali');
+    t.appendChild(el('span', 'ml', i.nome));
+    const g = gramasDaPorcao(i);
+    if (g > 0) {
+      const grade = el('div', 'nutri');
+      NUTRI.forEach(([c, rot, un]) => {
+        const v = i[c] === '' || i[c] === undefined ? null : Number(i[c]) / g;
+        const d = el('div');
+        d.appendChild(el('b', '', v === null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: c === 'kcal' ? 2 : 3, maximumFractionDigits: c === 'kcal' ? 2 : 3 })));
+        d.appendChild(el('small', '', rot + (un ? ' (' + un + ')' : '')));
+        grade.appendChild(d);
+      });
+      t.appendChild(grade);
+    } else {
+      t.appendChild(el('small', '', [i.porcao, i.kcal !== '' ? i.kcal + ' kcal' : ''].filter(Boolean).join(' · ') + ' · informe "Valores para (g)" para ver por grama'));
+    }
+    if (i.fonte) t.appendChild(el('small', 'fonte', 'Fonte: ' + i.fonte));
+    li.appendChild(t);
+  }
   let editandoCad = null; // item sendo editado
 
-  function limparFormCad() { editandoCad = null; $('form-cad').dataset.de = ''; }
+  let cadBusca = '';        // texto da busca na lista
+  let cadFiltro = '';       // grupo escolhido nos filtros
+  function limparFormCad() { editandoCad = null; cadBusca = ''; cadFiltro = ''; $('cad-busca').value = ''; $('form-cad').dataset.de = ''; abrirFormCad(false); }
+  // o formulário fica fechado; abre no botão "Novo…" ou no "Editar" de um item
+  function abrirFormCad(abrir) {
+    $('cad-form-box').classList.toggle('escondido', !abrir);
+    $('cad-novo').classList.toggle('escondido', !!abrir);
+  }
+  $('cad-novo').onclick = () => {
+    const def = CADASTROS[secao]; if (!def) return;
+    editandoCad = null; preencherFormCad(def, null); abrirFormCad(true);
+    setTimeout(() => { const c = $('cad-' + def.campos[0].c); if (c) c.focus(); }, 50);
+  };
 
   function montarFormCad(def) {
     const f = $('form-cad');
-    if (f.dataset.de === secao) { atualizarEscolhas(def); return; }
+    if (f.dataset.de === secao) return;
     f.dataset.de = secao; f.innerHTML = '';
     let par = null;
     def.campos.forEach((cp) => {
@@ -790,102 +988,158 @@
       if (cp.ops) {
         campo = el('select'); campo.appendChild(el('option', '', '—')).value = '';
         cp.ops.forEach((o) => campo.appendChild(el('option', '', o)));
-      } else if (cp.multi) {
-        campo = el('div', 'escolhas'); campo.dataset.multi = cp.multi;
       } else {
-        campo = el('input'); campo.placeholder = cp.ph || '';
+        campo = el('input'); campo.placeholder = cp.ph || ''; campo.autocomplete = 'off';
         if (cp.num) { campo.type = 'number'; campo.inputMode = 'decimal'; campo.step = 'any'; campo.min = '0'; }
       }
       campo.id = 'cad-' + cp.c;
       lab.appendChild(campo);
-      // campos numéricos lado a lado, dois por linha
-      if (cp.num) {
+      // campos marcados com "par" ficam lado a lado, dois por linha
+      if (cp.par) {
         if (!par) { par = el('div', 'duas'); f.appendChild(par); }
         par.appendChild(lab); if (par.children.length === 2) par = null;
       } else { par = null; f.appendChild(lab); }
     });
+    if (def.dica) f.appendChild(el('div', 'muted pequeno dica-campo', def.dica));
     const bs = el('div', 'form-botoes');
     const salvar = el('button', 'primario', 'Salvar'); salvar.type = 'submit'; salvar.id = 'cad-salvar';
-    const cancelar = el('button', 'cinza escondido', 'Cancelar'); cancelar.type = 'button'; cancelar.id = 'cad-cancelar';
-    cancelar.onclick = () => { editandoCad = null; preencherFormCad(def, null); };
+    const cancelar = el('button', 'cinza', 'Cancelar'); cancelar.type = 'button'; cancelar.id = 'cad-cancelar';
+    cancelar.onclick = () => { editandoCad = null; preencherFormCad(def, null); abrirFormCad(false); };
     bs.appendChild(salvar); bs.appendChild(cancelar); f.appendChild(bs);
     preencherFormCad(def, null);
   }
 
-  function atualizarEscolhas(def, marcados) {
-    def.campos.filter((cp) => cp.multi).forEach((cp) => {
-      const box = $('cad-' + cp.c);
-      const sel = marcados || Array.from(box.querySelectorAll('[aria-pressed="true"]')).map((b) => b.textContent);
-      box.innerHTML = '';
-      const opcoes = estado[cp.multi].map((x) => x.nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-      sel.forEach((n) => { if (opcoes.indexOf(n) < 0) opcoes.push(n); }); // mantém nomes antigos
-      if (!opcoes.length) {
-        const p = el('div', 'muted pequeno', 'Cadastre exercícios primeiro em ');
-        const l = el('button', 'link', 'Cadastro › Exercício'); l.type = 'button'; l.onclick = () => irPara('cad-exercicio');
-        p.appendChild(l); box.appendChild(p); return;
-      }
-      opcoes.forEach((n) => {
-        const b = el('button', '', n); b.type = 'button'; b.setAttribute('aria-pressed', String(sel.indexOf(n) >= 0));
-        b.onclick = () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-        box.appendChild(b);
-      });
-    });
-  }
-
   function preencherFormCad(def, item) {
-    def.campos.forEach((cp) => { if (!cp.multi) $('cad-' + cp.c).value = item && item[cp.c] !== undefined ? String(item[cp.c]) : ''; });
-    atualizarEscolhas(def, item ? def.campos.filter((cp) => cp.multi).reduce((a, cp) => a.concat(item[cp.c] ? String(item[cp.c]).split(' | ') : []), []) : []);
-    $('cad-rotulo-form').textContent = item ? 'Editar' : def.novo;
+    def.campos.forEach((cp) => {
+      let v = item ? item[cp.c] : (cp.padrao !== undefined ? cp.padrao : '');
+      if (item && cp.c === 'porcao_g' && !(Number(v) > 0)) v = gramasDaPorcao(item) || '';
+      $('cad-' + cp.c).value = v === undefined || v === null ? '' : String(v);
+    });
+    $('cad-rotulo-form').textContent = item ? 'Editar: ' + item.nome : def.novo;
     $('cad-salvar').textContent = item ? 'Salvar alterações' : 'Salvar';
-    $('cad-cancelar').classList.toggle('escondido', !item);
   }
 
   $('form-cad').addEventListener('submit', (e) => {
     e.preventDefault();
     const def = CADASTROS[secao]; if (!def) return;
-    const item = { id: editandoCad ? editandoCad.id : novoId() };
+    // começa do item antigo para não perder colunas que o formulário não mostra
+    const item = Object.assign({}, editandoCad || {}, { id: editandoCad ? editandoCad.id : novoId() });
     for (const cp of def.campos) {
-      if (cp.multi) {
-        item[cp.c] = Array.from($('cad-' + cp.c).querySelectorAll('[aria-pressed="true"]')).map((b) => b.textContent).join(' | ');
-        continue;
-      }
       let v = String($('cad-' + cp.c).value).trim();
       if (cp.obrig && !v) { avisar('Preencha: ' + cp.rot); $('cad-' + cp.c).focus(); return; }
       if (cp.num && v !== '') { v = Number(v.replace(',', '.')); if (!(v >= 0)) { avisar(cp.rot + ': número inválido'); return; } }
       item[cp.c] = v;
     }
+    if (def.tabela === 'Cad Alimentos') {
+      if (!(item.porcao_g > 0)) item.porcao_g = 100;
+      item.porcao = item.porcao_g + ' g';
+      if (item.acucar_g !== '' && item.carbo_g !== '' && item.acucar_g > item.carbo_g) { avisar('O açúcar faz parte do carboidrato: não pode ser maior que ele'); $('cad-acucar_g').focus(); return; }
+    }
+    if (def.tabela === 'Cad Suplementos') item.dose = doseSup(item);
     item.registrado_em = new Date().toISOString();
     if (editandoCad) remover(def.tabela, editandoCad.id);
     registrar(def.tabela, item);
-    avisar(editandoCad ? 'Alterado' : 'Cadastrado: ' + item.nome);
-    editandoCad = null; preencherFormCad(def, null);
-    desenhar(); atualizarStatus(); sincronizar();
+    const txt = editandoCad ? 'Alterado' : 'Cadastrado';
+    editandoCad = null; preencherFormCad(def, null); abrirFormCad(false);
+    salvou(txt);
   });
+
+  $('cad-busca').addEventListener('input', () => { cadBusca = $('cad-busca').value; if (cadBusca.trim()) cadFiltro = ''; desenharListaCad(); });
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   function desenharCadastro() {
     const def = CADASTROS[secao];
     montarFormCad(def);
-    $('cad-rotulo-lista').textContent = def.lista;
+    $('cad-novo-txt').textContent = def.novo;
+    $('cad-rotulo-lista').textContent = def.lista + (listaDe(def.tabela).length ? ' (' + listaDe(def.tabela).length + ')' : '');
+    desenharListaCad();
+  }
+
+  function desenharListaCad() {
+    const def = CADASTROS[secao]; if (!def) return;
+    const todos = listaDe(def.tabela).slice();
+    // filtros por grupo (só os grupos que têm itens)
+    const fbox = $('cad-filtros'); fbox.innerHTML = '';
+    const grupos = def.filtro ? def.ordemFiltro.filter((g) => todos.some((i) => i[def.filtro] === g))
+      .concat(todos.map((i) => i[def.filtro]).filter((g, k, a) => g && def.ordemFiltro.indexOf(g) < 0 && a.indexOf(g) === k)) : [];
+    if (cadFiltro && grupos.indexOf(cadFiltro) < 0) cadFiltro = '';
+    fbox.classList.toggle('escondido', grupos.length < 2);
+    if (grupos.length >= 2) ['Todos'].concat(grupos).forEach((g) => {
+      const b = el('button', '', g); b.type = 'button';
+      const ativo = g === 'Todos' ? !cadFiltro : cadFiltro === g;
+      b.setAttribute('aria-pressed', String(ativo));
+      b.onclick = () => { cadFiltro = g === 'Todos' ? '' : g; desenharListaCad(); };
+      fbox.appendChild(b);
+    });
+    $('cad-busca').classList.toggle('escondido', !def.busca || todos.length < 8);
+    $('cad-nota').textContent = def.nota || '';
+    $('cad-nota').classList.toggle('escondido', !def.nota || !todos.length);
+
+    const busca = semAcento(cadBusca).trim();
+    const itens = todos.filter((i) => (!cadFiltro || i[def.filtro] === cadFiltro) && (!busca || semAcento(i.nome).indexOf(busca) >= 0))
+      .sort((a, b) => {
+        if (def.filtro) {
+          const ga = def.ordemFiltro.indexOf(a[def.filtro]), gb = def.ordemFiltro.indexOf(b[def.filtro]);
+          const d = (ga < 0 ? 99 : ga) - (gb < 0 ? 99 : gb); if (d) return d;
+        }
+        return String(a.nome).localeCompare(String(b.nome), 'pt-BR');
+      });
     const lista = $('lista-cad'); lista.innerHTML = '';
-    const itens = listaDe(def.tabela).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-    if (!itens.length) lista.appendChild(el('li', 'vazio', def.vazio));
+    if (!todos.length) lista.appendChild(el('li', 'vazio', def.vazio));
+    else if (!itens.length) lista.appendChild(el('li', 'vazio', 'Nada encontrado.'));
+    let grupoAtual = null;
     itens.forEach((i) => {
+      // título do grupo quando a lista mostra vários grupos
+      if (def.filtro && !cadFiltro && grupos.length >= 2 && (i[def.filtro] || 'Outros') !== grupoAtual) {
+        grupoAtual = i[def.filtro] || 'Outros';
+        lista.appendChild(el('li', 'titulo-grupo', grupoAtual));
+      }
       const li = el('li');
-      const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', i.nome));
-      const r = def.resumo(i); if (r) t.appendChild(el('small', '', r));
-      li.appendChild(t);
+      if (def.item) def.item(i, li);
+      else {
+        li.classList.add('li-ali');
+        const t = el('div', 'item-txt ali'); t.appendChild(el('span', 'ml', i.nome));
+        const r = def.resumo(i); if (r) t.appendChild(el('small', 'resumo', r));
+        const x = def.extra && def.extra(i); if (x) t.appendChild(el('small', 'obs-ex', x));
+        li.appendChild(t);
+      }
       const ac = el('div', 'acoes');
-      const ed = el('button', 'editar', 'Editar');
-      ed.onclick = () => { editandoCad = i; preencherFormCad(def, i); window.scrollTo({ top: 0, behavior: 'smooth' }); };
-      const ap = el('button', '', '✕'); ap.setAttribute('aria-label', 'Apagar ' + i.nome);
+      const ed = el('button', 'editar', 'Editar'); ed.type = 'button';
+      ed.onclick = () => { editandoCad = i; preencherFormCad(def, i); abrirFormCad(true); $('conteudo').scrollTo({ top: 0, behavior: 'smooth' }); };
+      const ap = el('button', '', '✕'); ap.type = 'button'; ap.setAttribute('aria-label', 'Apagar ' + i.nome);
       ap.onclick = () => {
         if (!confirm('Apagar "' + i.nome + '"?')) return;
-        if (editandoCad && editandoCad.id === i.id) { editandoCad = null; preencherFormCad(def, null); }
-        remover(def.tabela, i.id); desenhar(); atualizarStatus(); avisar('Apagado'); sincronizar();
+        if (editandoCad && editandoCad.id === i.id) { editandoCad = null; preencherFormCad(def, null); abrirFormCad(false); }
+        remover(def.tabela, i.id); salvou('Apagado');
       };
       ac.appendChild(ed); ac.appendChild(ap); li.appendChild(ac);
       lista.appendChild(li);
     });
+  }
+
+  // Cadastros que já vêm prontos (base.js): entram uma vez na lista de cada pessoa, que pode editar ou apagar.
+  // Os ids são fixos, então dois aparelhos que fizerem isso ao mesmo tempo não duplicam a lista.
+  function semearCadastros() {
+    const B = window.SHAPE_BASE;
+    if (!B || pref('base_cadastros', '') >= String(B.versao)) return false;
+    const agora = new Date().toISOString();
+    const slug = (t) => semAcento(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const tem = (tabela, id) => listaDe(tabela).some((x) => x.id === id);
+    B.alimentos.forEach((a) => {
+      const id = 'base-ali-' + slug(a[0]);
+      if (tem('Cad Alimentos', id)) return;
+      registrar('Cad Alimentos', { id, nome: a[0], grupo: a[1], porcao: '100 g', porcao_g: 100, kcal: a[2], proteina_g: a[3], carbo_g: a[4],
+        acucar_g: a[5], gordura_g: a[6], fibra_g: a[7], fonte: a[8], registrado_em: agora });
+    });
+    B.suplementos.forEach((x) => {
+      const id = 'base-sup-' + slug(x[0]);
+      if (tem('Cad Suplementos', id) || listaDe('Cad Suplementos').some((y) => semAcento(y.nome) === semAcento(x[0]))) return;
+      const it = { id, nome: x[0], forma: x[1], mg_unidade: x[2], unidades_dose: x[3], horario: '', obs: x[4], registrado_em: agora };
+      it.dose = doseSup(it);
+      registrar('Cad Suplementos', it);
+    });
+    definirPref('base_cadastros', String(B.versao));
+    return true;
   }
 
   // ---------- Hidratação ----------
@@ -920,10 +1174,10 @@
     excelente: { nome: 'Excelente', icone: '✓', cls: 'excelente' },
   };
   const situacao = (total, m) => (total >= m.recomendada ? 'excelente' : total >= m.minima ? 'bom' : 'ruim');
-  function chip(sit) {
+  function chip(sit, nome) {
     const s = SITUACOES[sit];
     const c = el('span', 'chip ' + s.cls);
-    c.appendChild(el('span', 'chip-ic', s.icone)); c.appendChild(document.createTextNode(s.nome));
+    c.appendChild(el('span', 'chip-ic', s.icone)); c.appendChild(document.createTextNode(nome || s.nome));
     return c;
   }
   // primeiro dia em que a pessoa usou o app (para não contar dias antes disso)
@@ -977,7 +1231,7 @@
       const b = el('button', '', '✕'); b.setAttribute('aria-label', 'Apagar');
       b.onclick = () => {
         if (!confirm('Apagar ' + fmt(r.quantidade_ml) + ' das ' + horaDe(r.registrado_em) + '?')) return;
-        remover('Agua', r.id); desenhar(); atualizarStatus(); avisar('Apagado'); sincronizar();
+        remover('Agua', r.id); salvou('Apagado');
       };
       li.appendChild(b); ul.appendChild(li);
     });
@@ -1028,7 +1282,7 @@
     const ml = Math.round(Number(valor));
     if (!(ml > 0 && ml <= 5000)) { avisar('Digite uma quantidade entre 1 e 5000 ml'); return; }
     registrar('Agua', { id: novoId(), dia: hoje(), quantidade_ml: ml, registrado_em: new Date().toISOString() });
-    desenhar(); atualizarStatus(); avisar('+' + fmt(ml)); sincronizar();
+    salvou('+' + fmt(ml));
   }
   document.querySelectorAll('[data-ml]').forEach((b) => { b.onclick = () => adicionar(b.dataset.ml); });
   $('add-outro').onclick = () => { adicionar($('outro').value); $('outro').value = ''; };
@@ -1041,11 +1295,11 @@
     alteracoesDoDia(hoje()).forEach((x) => remover('Metas', x.id));
     registrar('Metas', { id: novoId(), modulo: 'agua', tipo: 'recomendada_dia', valor: ml, unidade: 'ml', valida_desde: hoje(), registrado_em: new Date().toISOString() });
     $('nova-meta').value = ''; $('nova-meta').blur();
-    desenhar(); atualizarStatus(); avisar('Meta de hoje: ' + fmt(ml)); sincronizar();
+    salvou('Meta de hoje: ' + fmt(ml));
   }
   function voltarMetaRecomendada() {
     alteracoesDoDia(hoje()).forEach((x) => remover('Metas', x.id));
-    desenhar(); atualizarStatus(); avisar('Voltou para a meta recomendada'); sincronizar();
+    salvou('Voltou para a meta recomendada');
   }
   $('btn-nova-meta').onclick = alterarMetaHoje;
   $('nova-meta').addEventListener('keydown', (e) => { if (e.key === 'Enter') alterarMetaHoje(); });
@@ -1305,16 +1559,21 @@
   };
 
   // ---------- Modo sem conta: aviso de onde ficam os dados e dica de instalar ----------
-  function desenharStatusLocal(st) {
-    st.innerHTML = '';
-    if (!ehLocal()) return;
-    const ult = Number(guardar.ler('shape-backup-' + sessao.id, 0));
-    // lembra do backup a cada 7 dias (contando da criação do usuário, se ainda não fez nenhum)
-    const u = usuarioLocal();
-    const desde = ult || (u && u.criado_em ? Date.parse(u.criado_em) : Date.now());
-    const atrasado = Date.now() - desde > 7 * 86400000;
-    st.appendChild(el('span', atrasado ? 'pend' : '', atrasado ? (ult ? 'Último backup há mais de 7 dias.' : 'Você ainda não fez backup.') : '✓ Salvo neste aparelho'));
-    if (atrasado) { const b = el('button', 'link', 'Fazer backup'); b.onclick = fazerBackup; st.appendChild(b); }
+  // lembrete de backup no topo do Início (só no modo sem conta), a cada 7 dias
+  function desenharAlertaBackup() {
+    const box = $('alerta-backup');
+    let atrasado = false, ult = 0;
+    if (ehLocal() && secao === 'home') {
+      ult = Number(guardar.ler('shape-backup-' + sessao.id, 0));
+      const u = usuarioLocal();
+      const desde = ult || (u && u.criado_em ? Date.parse(u.criado_em) : Date.now());
+      atrasado = Date.now() - desde > 7 * 86400000;
+    }
+    box.classList.toggle('escondido', !atrasado);
+    if (!atrasado) return;
+    box.innerHTML = '';
+    box.appendChild(el('span', '', ult ? 'Seu último backup tem mais de 7 dias.' : 'Você ainda não fez backup dos seus dados.'));
+    const b = el('button', 'link', 'Fazer backup'); b.type = 'button'; b.onclick = fazerBackup; box.appendChild(b);
   }
   const instalado = () => !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
   function dicaInstalar(box, mostrarSe) {
@@ -1329,6 +1588,7 @@
   // ---------- Desenho geral ----------
   function desenhar() {
     if ($('tela-app').classList.contains('escondido')) return;
+    desenharAlertaBackup();
     if (secao === 'painel') desenharPainel();
     else if (secao === 'home') desenharHome();
     else if (secao === 'hidratacao') desenharHidratacao();
@@ -1459,7 +1719,7 @@
     definirPref('modulos', bvLigados.join(','));
     definirPref('boas_vindas', new Date().toISOString());
     emBoasVindas = false;
-    document.querySelector('[data-secao="perfil"] section.card').appendChild($('form-perfil')); // devolve o formulário ao Perfil
+    $('perfil-dados-card').appendChild($('form-perfil')); // devolve o formulário ao Perfil
     secao = 'home';
     entrarNoApp();
     avisar('Tudo pronto!');
@@ -1483,6 +1743,7 @@
     entrarNoApp();
   }
   function entrarNoApp() {
+    if (ehLocal()) semearCadastros();
     mostrar('app');
     aplicarModulos();
     irPara(secao); atualizarStatus(); sincronizar();
@@ -1515,15 +1776,14 @@
     mostrar('login');
   })();
 
-  // Menu de baixo no fim da tela.
-  // No app instalado do iPhone, o iOS às vezes deixa uma faixa no fim da tela fora da área da página
-  // (a página fica mais baixa que a tela). Essa faixa não mostra nada do app, então mover o menu para lá
-  // corta os ícones. Em vez disso, quando a faixa existe, ela já faz o papel da área do "risquinho" do iPhone
-  // e o menu tira o espaço extra de baixo, ficando com os ícones logo acima dela.
+  // Menu de baixo: é um componente só, fora da área que rola, com a mesma altura em todas as páginas.
+  // No app instalado do iPhone, o iOS às vezes deixa uma faixa no fim da tela fora da página
+  // (a página fica mais baixa que a tela). Quando a faixa existe, ela já faz o papel da área do "risquinho"
+  // e o menu tira o espaço extra de baixo. A conta é feita só ao abrir o app ou girar a tela,
+  // nunca ao trocar de página, para o menu não mudar de lugar entre as páginas.
   function colarMenu() {
     const menu = document.querySelector('.menu');
     if (!menu) return;
-    menu.style.transform = '';
     let faixa = 0;
     if (navigator.standalone && window.innerWidth < 820) {
       const retrato = window.matchMedia('(orientation: portrait)').matches;
@@ -1532,8 +1792,7 @@
     menu.classList.toggle('sem-folga', faixa > 1 && faixa < 120);
   }
   ['resize', 'orientationchange', 'pageshow', 'load'].forEach((ev) => window.addEventListener(ev, () => setTimeout(colarMenu, 60)));
-  window.addEventListener('scroll', colarMenu, { passive: true });
-  document.addEventListener('visibilitychange', () => setTimeout(colarMenu, 60));
+  colarMenu();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // Atualização automática: procura versão nova ao abrir/voltar para o app e a cada 30 min.
