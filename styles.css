@@ -59,7 +59,7 @@ button.voltar svg { width: 22px; height: 22px; }
 /* rótulo de seção ("Cadastro", "Registro diário") com linha embaixo */
 .rotulo { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 14.5px; font-weight: 500;
   padding: 0 4px 7px; border-bottom: 1px solid #3a4a3f; margin: 20px 0 14px; letter-spacing: .2px; }
-.status + .faixa-demo + div > .rotulo:first-child, [data-secao] > .rotulo:first-child { margin-top: 4px; }
+[data-secao] > .rotulo:first-child { margin-top: 4px; }
 button.info { background: none; padding: 2px; color: var(--muted); border-radius: 50%; display: flex; }
 button.info svg { width: 20px; height: 20px; }
 button.info[aria-expanded="true"] { color: var(--accent); }
@@ -97,8 +97,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .login-card { display: flex; flex-direction: column; gap: 14px; }
 .login-card p { margin: 0; text-align: center; }
 button.google { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; padding: 14px; font-weight: 600; }
-.status { color: var(--muted); margin: -10px 0 12px; display: flex; justify-content: space-between; gap: 8px; }
-.status .pend { color: var(--c-min); }
 .msg { margin: 0; font-size: 14px; min-height: 1em; }
 .msg.erro { color: var(--danger); }
 .faixa-demo { background: var(--accent-soft); color: var(--text); font-size: 13px; padding: 8px 12px; border-radius: 10px; margin-bottom: 14px; }
@@ -116,36 +114,61 @@ button.google { display: flex; align-items: center; justify-content: center; gap
 .mini-barra { display: block; width: 64%; height: 5px; border-radius: 3px; background: #ffffff14; overflow: hidden; margin-top: 2px; }
 .mini-barra i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .4s; }
 
+/* ===== estrutura do app: menu fixo + conteúdo que rola =====
+   A página em si nunca rola: só o #conteudo rola. Assim o menu é um componente único, fora do conteúdo,
+   com a mesma altura e os ícones exatamente no mesmo lugar em todas as páginas (no iPhone instalado também). */
+#tela-app { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+#tela-app > main {
+  flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 0;
+  overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;
+}
+.pagina { max-width: 480px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 18px 28px; }
+
 /* ===== menu de baixo (celular) / lateral (computador) ===== */
 .menu {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(3, 1fr);
-  background: #0b140ef2; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border-top: 1px solid #1f3326;
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  order: 2; flex: none; position: relative; z-index: 10;
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 54px;
+  background: #0b140e; border-top: 1px solid #1f3326;
+  /* embaixo dos ícones sempre sobra a mesma faixa: ali aparece o aviso de "salvo" */
+  padding: 4px 12px max(env(safe-area-inset-bottom), 22px);
 }
-.menu.sem-folga { padding-bottom: 8px; }
+.menu.sem-folga { padding-bottom: 22px; }
 .menu-marca { display: none; }
-.menu button { background: none; color: #2f6b42; padding: 8px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; }
-.menu button svg { width: 30px; height: 30px; }
+.menu button { background: none; color: #5d7a66; padding: 0; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; font-size: 11px; font-weight: 600; border-radius: 12px; }
+.menu button:active { transform: none; }
+.menu button svg { width: 28px; height: 28px; }
 .menu button span { display: none; }
 .menu button.ativo { color: var(--accent); }
+/* aviso embaixo dos ícones, centralizado */
+.menu-status {
+  position: absolute; left: 8px; right: 8px; top: 58px; height: 18px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 12px; line-height: 18px; font-weight: 500; color: var(--accent); text-align: center;
+  opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; overflow: hidden;
+}
+.menu-status span { overflow: hidden; text-overflow: ellipsis; }
+.menu-status.ver { opacity: 1; pointer-events: auto; }
+.menu-status.salvando { color: var(--muted); }
+.menu-status.pend { color: var(--c-min); }
+.menu-status button.link { font-size: 12px; font-weight: 700; flex: none; }
 @media (min-width: 820px) {
+  #tela-app { flex-direction: row; }
   .menu {
-    top: 0; right: auto; width: 220px; border-top: 0; border-right: 1px solid #1f3326;
+    order: 0; width: 220px; height: 100%; border-top: 0; border-right: 1px solid #1f3326;
     display: flex; flex-direction: column; gap: 4px; padding: 22px 14px;
   }
   .menu-marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; padding: 0 8px 22px; color: var(--accent); }
   .menu-marca .logo { width: 34px; height: 34px; }
-  .menu button { flex-direction: row; gap: 12px; font-size: 15px; padding: 11px 12px; justify-content: flex-start; color: var(--muted); font-weight: 500; }
+  .menu button { flex-direction: row; height: auto; gap: 12px; font-size: 15px; padding: 11px 12px; justify-content: flex-start; color: var(--muted); font-weight: 500; }
   .menu button span { display: inline; }
   .menu button svg { width: 22px; height: 22px; }
   .menu button.ativo { background: var(--accent-soft); color: var(--accent); }
   .menu button:hover { color: var(--text); }
-  #tela-app main { max-width: 760px; margin-left: 220px; margin-right: auto; padding: 30px 36px 48px; }
-  @supports (margin: max(1px, 2px)) { #tela-app main { margin-left: max(220px, calc(50% - 270px)); } }
-  .grade-cad { grid-template-columns: repeat(4, 1fr); }
-  .grade-reg { grid-template-columns: repeat(4, 1fr); }
+  .menu-status { top: auto; bottom: 22px; left: 14px; right: 14px; height: auto; min-height: 18px; white-space: normal; flex-direction: column; gap: 4px; line-height: 1.35; font-size: 13px; }
+  #tela-app > main { scrollbar-gutter: stable; }
+  .pagina { max-width: 760px; padding: 30px 36px 48px; }
+  .grade-cad, .grade-reg { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .bloco svg { width: 44px; height: 44px; }
 }
 
@@ -279,20 +302,22 @@ li.vazio { color: var(--muted); font-size: 14px; }
 
 /* ===== aviso rápido ===== */
 .aviso {
-  position: fixed; left: 50%; bottom: calc(var(--menu-h) + 18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20;
+  position: fixed; left: 50%; bottom: calc(max(env(safe-area-inset-bottom), 22px) + 72px); transform: translateX(-50%); z-index: 20; text-align: center;
   background: #e9f2eb; color: #08100b; padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 500;
   opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%;
 }
 .aviso.ver { opacity: 1; }
-@media (min-width: 820px) { .aviso { bottom: 24px; } }
+@media (min-width: 820px) { .aviso { bottom: 24px; left: calc(50% + 110px); } }
 .carregando { opacity: .55; pointer-events: none; }
 
-/* ===== V3 treino: correção de largura no celular ===== */
+/* ===== largura no celular ===== */
 .grade-cad, .grade-reg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 820px) { .grade-cad, .grade-reg { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.grade-cad[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grade-cad[data-n="1"] { grid-template-columns: 1fr; }
+@media (min-width: 820px) { .grade-cad, .grade-reg { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grade-cad[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grade-cad[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .bloco, .btn-cad { min-width: 0; }
 .bloco b, .bloco span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tela-app main { overflow-x: clip; }
 
 /* ===== genéricos ===== */
 .item-clica { cursor: pointer; }
@@ -304,8 +329,6 @@ button.perigo { color: var(--danger); }
 
 
 /* ===== treino estilo app de atividades ===== */
-.grade-cad.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (min-width: 820px) { .grade-cad.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .btn-cad { padding: 14px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resumo-semana { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; text-align: center; padding: 16px 10px; }
 .resumo-semana b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; color: var(--text); }
@@ -380,3 +403,64 @@ input.chave::after { content: ""; position: absolute; top: 3px; left: 3px; width
 input.chave:checked { background: var(--accent-2); }
 input.chave:checked::after { transform: translateX(21px); }
 input.chave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
+
+/* ===== lembrete de backup (Início, modo sem conta) ===== */
+.alerta-backup { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #2a2412; border: 1px solid #5c4a17;
+  color: #f3dc9a; border-radius: 12px; padding: 10px 14px; font-size: 14px; margin: -4px 0 16px; }
+.alerta-backup button.link { color: var(--c-min); font-weight: 700; flex: none; }
+
+/* ===== perfil: indicadores e histórico ===== */
+.dica-campo { margin-top: -4px; line-height: 1.4; }
+.dica-campo.alerta { color: var(--c-min); }
+.indicadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; text-align: center; }
+.ind { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.ind-rot { color: var(--muted); font-size: 13px; }
+.ind b { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+.ind small { color: var(--muted); font-size: 12px; line-height: 1.3; }
+.ind .chip { font-size: 12px; }
+.faixa-imc { position: relative; display: grid; grid-template-columns: 3.5fr 6.5fr 5fr 10fr; gap: 3px; height: 6px; margin: 16px 2px 4px; }
+.faixa-imc i { border-radius: 3px; }
+.faixa-imc i:nth-child(1) { background: var(--s-bom); } .faixa-imc i:nth-child(2) { background: var(--s-exc); }
+.faixa-imc i:nth-child(3) { background: var(--s-bom); } .faixa-imc i:nth-child(4) { background: var(--s-ruim); }
+.faixa-imc span { position: absolute; top: -5px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--card); }
+.tabela-rola { overflow-x: auto; margin: -4px -6px 0; }
+.tabela-hist td:first-child { white-space: nowrap; }
+.tabela-hist small.var { font-size: 11.5px; margin-left: 2px; }
+.tabela-hist .sobe-n { color: var(--muted); } .tabela-hist .desce-n { color: var(--muted); }
+#hist-mais { margin-top: 10px; }
+
+/* ===== cadastros: busca, filtros, alimentos ===== */
+.busca { margin-bottom: 10px; }
+.filtros { margin-bottom: 8px; gap: 6px; }
+.filtros button { font-size: 13px; padding: 5px 11px; }
+.nota-lista { margin: 4px 0 6px; line-height: 1.4; }
+li.titulo-grupo { color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; padding: 16px 0 4px; border-top: 0; }
+li.titulo-grupo:first-child { padding-top: 4px; }
+li.titulo-grupo + li { border-top: 0; }
+/* alimento: nome + botões na primeira linha, quadro de nutrientes embaixo ocupando a largura toda */
+li.li-ali { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 8px; }
+.item-txt.ali { display: contents; }
+li.li-ali .ml { grid-column: 1; grid-row: 1; }
+li.li-ali .acoes { grid-column: 2; grid-row: 1; }
+li.li-ali .nutri, li.li-ali small { grid-column: 1 / -1; }
+.nutri { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.nutri div { background: var(--campo); border: 1px solid #1c2e22; border-radius: 9px; padding: 6px 4px; text-align: center; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.nutri b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nutri small { font-size: 11.5px !important; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nutri div:first-child b { color: var(--accent); }
+small.fonte { font-size: 12px !important; color: var(--muted); margin-top: -2px; }
+@media (min-width: 620px) { .nutri { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+/* botão "Novo…" dos cadastros e título sempre em uma linha */
+button.com-icone { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
+button.com-icone svg { width: 20px; height: 20px; }
+.topo > div { min-width: 0; }
+.topo h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* filtros dos cadastros: uma linha só, rola para o lado */
+.filtros { flex-wrap: nowrap; overflow-x: auto; margin: 0 -18px 8px; padding: 0 18px 4px; scrollbar-width: none; }
+.filtros::-webkit-scrollbar { display: none; }
+.filtros button { flex: none; white-space: nowrap; }
+li.li-ali small.resumo { color: #b9c9be; font-size: 14px; margin-top: -4px; }
+li.li-ali small.obs-ex { margin-top: -4px; line-height: 1.4; }
+@media (min-width: 820px) { .filtros { flex-wrap: wrap; overflow: visible; margin: 0 0 8px; padding: 0; } }

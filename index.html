@@ -113,9 +113,10 @@
     <button data-ir="home" aria-label="Início"><svg><use href="#i-home"/></svg><span>Início</span></button>
     <button data-ir="perfil" aria-label="Perfil"><svg><use href="#i-perfil"/></svg><span>Perfil</span></button>
     <button data-ir="painel" aria-label="Painel"><svg><use href="#i-painel"/></svg><span>Painel</span></button>
+    <div class="menu-status" id="menu-status" role="status" aria-live="polite"></div>
   </nav>
 
-  <main>
+  <main id="conteudo"><div class="pagina">
   <header class="topo">
     <button class="voltar escondido" id="voltar" aria-label="Voltar"><svg><use href="#i-voltar"/></svg></button>
     <span class="ic-secao" id="ic-secao"></span>
@@ -124,14 +125,15 @@
       <div class="data" id="data-hoje"></div>
     </div>
   </header>
-  <div class="status pequeno" id="status"></div>
+  <div class="alerta-backup escondido" id="alerta-backup"></div>
 
   <!-- ===== Início ===== -->
   <div data-secao="home" class="escondido">
     <div class="rotulo" id="rot-cad">Cadastro <button class="info" data-info="info-cad" aria-label="O que é o cadastro"><svg><use href="#i-info"/></svg></button></div>
-    <p class="info-texto escondido" id="info-cad">Cadastre seus treinos mais comuns (para registrar com um toque), os alimentos e os suplementos que irão compor sua dieta.</p>
-    <div class="grade-cad tres" id="grade-cad">
+    <p class="info-texto escondido" id="info-cad">Cadastre seus treinos mais comuns (para registrar com um toque), seus exercícios, os alimentos e os suplementos que irão compor sua dieta.</p>
+    <div class="grade-cad" id="grade-cad">
       <button class="btn-cad" data-ir="cad-treino" data-modulo="treino">Treino</button>
+      <button class="btn-cad" data-ir="cad-exercicio" data-modulo="treino">Exercício</button>
       <button class="btn-cad" data-ir="cad-alimento" data-modulo="dieta">Dieta</button>
       <button class="btn-cad" data-ir="cad-suplemento" data-modulo="suplementacao">Suplemento</button>
     </div>
@@ -340,20 +342,37 @@
 
   <!-- ===== Cadastros (treino, exercício, alimento, suplemento) — montado pelo app.js ===== -->
   <div data-secao="cadastro" class="escondido">
-    <div class="rotulo" id="cad-rotulo-form">Novo</div>
-    <section class="card">
-      <form id="form-cad" class="formulario"></form>
-    </section>
+    <button class="primario largo com-icone" type="button" id="cad-novo"><svg><use href="#i-mais"/></svg><span id="cad-novo-txt">Novo</span></button>
+    <div id="cad-form-box" class="escondido">
+      <div class="rotulo" id="cad-rotulo-form">Novo</div>
+      <section class="card">
+        <form id="form-cad" class="formulario"></form>
+      </section>
+    </div>
     <div class="rotulo" id="cad-rotulo-lista">Cadastrados</div>
     <section class="card">
+      <input id="cad-busca" class="busca escondido" type="search" placeholder="Buscar" aria-label="Buscar na lista" autocomplete="off">
+      <div class="escolhas filtros escondido" id="cad-filtros"></div>
+      <div class="muted pequeno nota-lista escondido" id="cad-nota"></div>
       <ul id="lista-cad"></ul>
     </section>
   </div>
 
   <!-- ===== Perfil ===== -->
   <div data-secao="perfil" class="escondido">
-    <div class="rotulo">Seus dados</div>
+    <div class="rotulo">Indicadores</div>
     <section class="card">
+      <div class="indicadores" id="indicadores">
+        <div class="ind"><span class="ind-rot">IMC</span><b id="ind-imc">—</b><small id="ind-imc-txt">informe peso e altura</small></div>
+        <div class="ind"><span class="ind-rot">% gordura</span><b id="ind-gord">—</b><small id="ind-gord-txt">informe a massa gorda</small></div>
+        <div class="ind"><span class="ind-rot">% massa magra</span><b id="ind-magra">—</b><small id="ind-magra-txt">informe a massa magra</small></div>
+      </div>
+      <div class="faixa-imc" id="faixa-imc" aria-hidden="true"><i></i><i></i><i></i><i></i><span id="faixa-imc-marca"></span></div>
+      <div class="muted pequeno legenda">IMC = peso ÷ altura². Faixas da OMS para adultos: menos de 18,5 baixo peso, 18,5 a 24,9 adequado, 25 a 29,9 sobrepeso, 30 ou mais obesidade. O IMC não separa músculo de gordura; para quem treina, a % de gordura diz mais. A cada vez que você salva o perfil, os indicadores são recalculados e guardados no histórico.</div>
+    </section>
+
+    <div class="rotulo">Seus dados</div>
+    <section class="card" id="perfil-dados-card">
       <form id="form-perfil" class="formulario">
         <div class="duas">
           <label>Idade<input id="p-idade" type="number" inputmode="numeric" min="5" max="120" placeholder="anos"></label>
@@ -373,6 +392,11 @@
             </select>
           </label>
         </div>
+        <div class="duas">
+          <label>Massa gorda (kg)<input id="p-massa_gorda_kg" type="number" inputmode="decimal" step="0.1" min="0" max="250" placeholder="opcional"></label>
+          <label>Massa magra (kg)<input id="p-massa_magra_kg" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="opcional"></label>
+        </div>
+        <div class="muted pequeno dica-campo" id="p-dica-massa">Preencha uma das duas (a outra é o peso menos ela) ou as duas, como vieram na sua avaliação (bioimpedância, dobras cutâneas…).</div>
         <label>Condicionamento
           <select id="p-condicionamento">
             <option value="">—</option>
@@ -389,6 +413,17 @@
         <button class="primario escondido" type="submit" id="btn-salvar-perfil">Salvar alterações</button>
       </form>
     </section>
+    <div class="rotulo">Histórico</div>
+    <section class="card">
+      <div class="tabela-rola">
+        <table class="tabela tabela-hist">
+          <thead><tr><th>Data</th><th class="num">Peso</th><th class="num">IMC</th><th class="num">% gord.</th><th class="num">% magra</th></tr></thead>
+          <tbody id="tab-hist"></tbody>
+        </table>
+      </div>
+      <button class="link centro-bloco escondido" type="button" id="hist-mais">Ver tudo</button>
+    </section>
+
     <div class="rotulo">Acompanhamentos</div>
     <section class="card lista-modulos" id="perfil-modulos"></section>
 
@@ -420,13 +455,14 @@
     <input type="file" id="arq-importar" accept=".json,application/json" hidden>
     <p class="rodape-login"><a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></p>
   </div>
-  </main>
+  </div></main>
 </div>
 
 <div class="aviso" id="aviso" role="status"></div>
 <div class="nova-versao escondido" id="nova-versao" role="status"><span>Nova versão disponível</span><button type="button" id="nv-atualizar">Atualizar</button></div>
 
 <script src="config.js"></script>
+<script src="base.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
