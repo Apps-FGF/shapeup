@@ -3,25 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0a120d">
+<meta name="theme-color" content="#0b0b0c">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="ShapeUp">
-<title>ShapeUp</title>
+<meta name="apple-mobile-web-app-title" content="Ginga">
+<title>Ginga</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="fonts/jost-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
 <!-- Ícones (desenhados em linha, usados com <use href="#i-...">) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="g-marca" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#22b357"/><stop offset="1" stop-color="#b8f25c"/></linearGradient>
-  </defs>
-  <symbol id="i-logo" viewBox="0 0 64 64"><g fill="none" stroke="url(#g-marca)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" transform="translate(32 32) scale(.88) translate(-33.5 -31)"><path d="M50 8.5C45.5 12 39 13 32 13c-7 0-12 3.9-12 9.6 0 5.4 4.2 7.6 11.3 9.2 7.4 1.7 12.7 3.9 12.7 10.3 0 6.1-5.5 10.4-13 10.4-5.6 0-9.9-2-12.8-5.6"/><path d="M42.5 7.6L50.5 8.1L49.2 16"/></g></symbol>
+  <symbol id="i-logo" viewBox="0 0 160 100"><path d="M75.46 24.54A36 36 0 1 0 86 50H51.98" fill="none" stroke="var(--text, #fff)" stroke-width="10"/><g transform="translate(126 50) rotate(19)" fill="var(--accent, #3ccb7f)"><rect x="-3" y="-46" width="6" height="92"/><rect x="-15" y="-31" width="30" height="9" rx="2"/><rect x="-11" y="-40" width="22" height="7" rx="2"/><rect x="-15" y="22" width="30" height="9" rx="2"/><rect x="-11" y="33" width="22" height="7" rx="2"/></g></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.8 12 3.8l8.5 7V20a1 1 0 0 1-1 1H15v-6.2H9V21H4.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
   <symbol id="i-perfil" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4.5 20.5c.6-3.9 3.7-6.3 7.5-6.3s6.9 2.4 7.5 6.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   <symbol id="i-painel" viewBox="0 0 24 24"><path d="M4 20.5h16.5M6.5 17v-4M10.5 17V9.5M14.5 17v-6M18.5 17V5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
@@ -42,7 +40,8 @@
 <main id="tela-login" class="escondido">
   <div class="login-topo">
     <img src="icons/icon.svg" alt="" width="88" height="88">
-    <h1>ShapeUp</h1>
+    <h1><span class="wordmark">G<span class="simbolo">/</span>inga</span></h1>
+    <p class="tagline">Treino · Dieta</p>
     <p class="muted">Treinos, hidratação, dieta e suplementação num só lugar.</p>
   </div>
 
@@ -80,6 +79,7 @@
     </div>
     <div class="dica-instalar escondido" id="ll-instalar"></div>
   </div>
+  <div class="assinatura" aria-label="Ginga, by G./LAB"><span class="wordmark">G<span class="simbolo">/</span>inga</span><i></i><span>G./LAB</span></div>
   <p class="rodape-login"><a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></p>
 </main>
 
@@ -109,7 +109,7 @@
 <!-- App -->
 <div id="tela-app" class="escondido carregando">
   <nav class="menu" aria-label="Menu">
-    <div class="menu-marca"><svg class="logo"><use href="#i-logo"/></svg> ShapeUp</div>
+    <div class="menu-marca"><svg class="logo"><use href="#i-logo"/></svg> <span class="wordmark">G<span class="simbolo">/</span>inga</span></div>
     <button data-ir="home" aria-label="Início"><svg><use href="#i-home"/></svg><span>Início</span></button>
     <button data-ir="perfil" aria-label="Perfil"><svg><use href="#i-perfil"/></svg><span>Perfil</span></button>
     <button data-ir="painel" aria-label="Painel"><svg><use href="#i-painel"/></svg><span>Painel</span></button>
@@ -121,7 +121,7 @@
     <button class="voltar escondido" id="voltar" aria-label="Voltar"><svg><use href="#i-voltar"/></svg></button>
     <span class="ic-secao" id="ic-secao"></span>
     <div>
-      <h1 id="titulo-secao">ShapeUp</h1>
+      <h1 id="titulo-secao"><span class="wordmark">G<span class="simbolo">/</span>inga</span></h1>
       <div class="data" id="data-hoje"></div>
     </div>
   </header>

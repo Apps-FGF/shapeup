@@ -1,7 +1,7 @@
-/* ShapeUp — app pessoal de saúde.
+/* G/inga (antigo ShapeUp) — app pessoal de saúde, by G./LAB.
  *
  * Duas formas de entrar:
- *  - Google: os dados ficam numa planilha "Shape - dados" no Google Drive da pessoa.
+ *  - Google: os dados ficam numa planilha "Ginga - dados" (ou "Shape - dados", de quem já usava) no Google Drive da pessoa.
  *    Permissão pedida: só drive.file = o app só enxerga os arquivos que ele mesmo criou.
  *  - Sem conta (neste aparelho): nome + PIN; os dados ficam só no navegador do aparelho,
  *    com backup/restauração por arquivo .json.
@@ -24,7 +24,8 @@
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault(); }, { passive: false });
 
   // ---------- Estrutura da planilha ----------
-  const NOME_PLANILHA = 'Shape - dados';
+  const NOME_PLANILHA = 'Ginga - dados';
+  const NOME_PLANILHA_ANTIGA = 'Shape - dados'; // quem já usava continua na mesma planilha
   const TABELAS = {
     Agua:    ['id', 'dia', 'quantidade_ml', 'registrado_em'],
     Metas:   ['id', 'modulo', 'tipo', 'valor', 'unidade', 'valida_desde', 'registrado_em'],
@@ -262,7 +263,7 @@
       try { await carregaAbas(planilha.id); return; }
       catch (e) { if (e.status !== 404 && e.status !== 403) throw e; planilha = null; }
     }
-    const q = "name='" + NOME_PLANILHA + "' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false";
+    const q = "(name='" + NOME_PLANILHA + "' or name='" + NOME_PLANILHA_ANTIGA + "') and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false";
     const r = await google(DRIVE + '?q=' + encodeURIComponent(q) + '&fields=files(id)&orderBy=createdTime&pageSize=1');
     if (r.files && r.files.length) { await carregaAbas(r.files[0].id); return; }
 
@@ -279,7 +280,7 @@
   }
 
   async function carregaAbas(id) {
-    const r = await google(SHEETS + '/' + id + '?fields=sheets.properties(sheetId,title)');
+    const r = await google(SHEETS + '/' + id + '?fields=properties.title,sheets.properties(sheetId,title)');
     const abas = {};
     r.sheets.forEach((s) => { abas[s.properties.title] = s.properties.sheetId; });
     // módulo novo no app? cria a aba que falta
@@ -305,7 +306,7 @@
         } });
       }
     }
-    planilha = { id, abas, cab: versao };
+    planilha = { id, abas, cab: versao, nome: (r.properties && r.properties.title) || NOME_PLANILHA };
     guardar.gravar('shape-planilha', planilha);
   }
 
@@ -455,7 +456,7 @@
 
   // nome: [título, ícone, tela pai (para o botão voltar), bloco da página]
   const SECOES = {
-    home: ['ShapeUp', 'logo'],
+    home: ['Ginga', 'logo'],
     perfil: ['Perfil', 'perfil'],
     painel: ['Painel', 'painel'],
     hidratacao: ['Hidratação', 'agua', 'home'],
@@ -487,10 +488,11 @@
       b.classList.toggle('ativo', ativo);
       b.setAttribute('aria-current', ativo ? 'page' : 'false');
     });
-    $('titulo-secao').textContent = titulo;
+    if (secao === 'home') $('titulo-secao').innerHTML = '<span class="wordmark">G<span class="simbolo">/</span>inga</span>';
+    else $('titulo-secao').textContent = titulo;
     $('ic-secao').innerHTML = '<svg' + (icone === 'logo' ? ' class="logo"' : '') + '><use href="#i-' + icone + '"/></svg>';
     $('voltar').classList.toggle('escondido', !pai);
-    document.title = secao === 'home' ? 'ShapeUp' : titulo + ' · ShapeUp';
+    document.title = secao === 'home' ? 'Ginga' : titulo + ' · Ginga';
     $('conteudo').scrollTop = 0;
     desenhar();
   }
@@ -680,7 +682,7 @@
     const u = usuarioLocal();
     if (ehGoogle()) {
       $('conta-email').textContent = (conta && conta.email) || 'Conta Google';
-      $('conta-onde').textContent = 'Seus dados ficam na planilha "Shape - dados" do seu Google Drive.';
+      $('conta-onde').textContent = 'Seus dados ficam na planilha "' + (planilha && planilha.nome ? planilha.nome : NOME_PLANILHA) + '" do seu Google Drive.';
       $('btn-backup').textContent = 'Baixar cópia dos dados (.csv)';
       $('backup-info').textContent = 'Os dados já ficam salvos no seu Drive. A cópia abre no Excel ou no Google Planilhas.';
     } else {
@@ -2211,7 +2213,7 @@
   // Nos dois casos o arquivo vai para a tela de compartilhar do celular (salvar em Arquivos, mandar por e-mail, WhatsApp…).
   function montarCsv() {
     const cel = (v) => { const t = v === undefined || v === null ? '' : String(v); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-    const linhas = ['ShapeUp - backup de ' + new Date().toLocaleString('pt-BR')];
+    const linhas = ['Ginga - backup de ' + new Date().toLocaleString('pt-BR')];
     Object.keys(TABELAS).forEach((t) => {
       linhas.push('', '[' + t + ']', TABELAS[t].map(cel).join(';'));
       listaDe(t).forEach((i) => linhas.push(TABELAS[t].map((c) => cel(typeof i[c] === 'number' ? String(i[c]).replace('.', ',') : i[c])).join(';')));
@@ -2222,12 +2224,12 @@
     const dados = {};
     Object.keys(TABELAS).forEach((t) => { dados[t] = listaDe(t); });
     const u = usuarioLocal();
-    return JSON.stringify({ app: 'ShapeUp', formato: 1, criado_em: new Date().toISOString(), nome: u ? u.nome : '', dados });
+    return JSON.stringify({ app: 'Ginga', formato: 1, criado_em: new Date().toISOString(), nome: u ? u.nome : '', dados });
   }
-  // lê um backup .json e devolve o estado (ou null se o arquivo não for do ShapeUp)
+  // lê um backup .json e devolve o estado (ou null se o arquivo não for do app; aceita backups antigos do ShapeUp)
   function lerBackup(txt) {
     let o; try { o = JSON.parse(txt); } catch (e) { return null; }
-    if (!o || o.app !== 'ShapeUp' || !o.dados || typeof o.dados !== 'object') return null;
+    if (!o || (o.app !== 'Ginga' && o.app !== 'ShapeUp') || !o.dados || typeof o.dados !== 'object') return null;
     const e = estadoVazio();
     Object.keys(TABELAS).forEach((t) => {
       const l = o.dados[t];
@@ -2241,7 +2243,7 @@
   async function compartilharArquivo(conteudo, nome, tipo) {
     const arq = new File([conteudo], nome, { type: tipo });
     if (navigator.canShare && navigator.canShare({ files: [arq] })) {
-      try { await navigator.share({ files: [arq], title: 'Backup ShapeUp' }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+      try { await navigator.share({ files: [arq], title: 'Backup Ginga' }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
     }
     const a = el('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -2250,10 +2252,10 @@
 
   async function fazerBackup() {
     if (ehGoogle()) {
-      if (await compartilharArquivo(montarCsv(), 'shapeup-dados-' + hoje() + '.csv', 'text/csv')) avisar('Cópia dos dados pronta');
+      if (await compartilharArquivo(montarCsv(), 'ginga-dados-' + hoje() + '.csv', 'text/csv')) avisar('Cópia dos dados pronta');
       return;
     }
-    const ok = await compartilharArquivo(montarJson(), 'shapeup-backup-' + hoje() + '.json', 'application/json');
+    const ok = await compartilharArquivo(montarJson(), 'ginga-backup-' + hoje() + '.json', 'application/json');
     if (ok) { guardar.gravar('shape-backup-' + sessao.id, Date.now()); avisar('Backup pronto'); desenhar(); atualizarStatus(); }
   }
   $('btn-backup').onclick = fazerBackup;
@@ -2264,7 +2266,7 @@
   $('arq-importar').addEventListener('change', async () => {
     const f = $('arq-importar').files[0]; if (!f) return;
     const b = lerBackup(await f.text());
-    if (!b) { avisar('Esse arquivo não é um backup do ShapeUp'); return; }
+    if (!b) { avisar('Esse arquivo não é um backup do Ginga'); return; }
     if (destinoImportar === 'login') { prepararImportacaoNoLogin(b); return; }
     const n = Object.keys(CHAVES).reduce((t, k) => t + b.estado[CHAVES[k]].length, 0);
     if (!confirm('Restaurar este backup (' + n + ' registros)? Os dados atuais deste usuário serão substituídos.')) return;
@@ -2286,7 +2288,7 @@
     const fim = hoje(); const ini = somaDias(fim, -6);
     const u = usuarioLocal();
     const nome = u ? u.nome : (conta && conta.nome) || '';
-    const L = ['ShapeUp · resumo de ' + diaCurto(ini) + ' a ' + diaCurto(fim) + (nome ? ' · ' + nome : ''), ''];
+    const L = ['Ginga · resumo de ' + diaCurto(ini) + ' a ' + diaCurto(fim) + (nome ? ' · ' + nome : ''), ''];
     const p = perfilAtual();
     if (p && p.peso_kg) L.push('Peso: ' + num(p.peso_kg, 1) + ' kg', '');
     if (moduloAtivo('treino')) {
@@ -2306,12 +2308,12 @@
       }
       L.push('ÁGUA: média de ' + fmt(n ? tot / n : 0) + ' por dia', '• ' + dMin + ' de ' + n + ' dias na meta mínima', '• ' + dRec + ' de ' + n + ' dias na recomendada', '');
     }
-    L.push('Enviado pelo app ShapeUp');
+    L.push('Enviado pelo app Ginga');
     return L.join('\n');
   }
   $('rel-email').onclick = () => {
     const para = pref('relatorio_email', '');
-    location.href = 'mailto:' + encodeURIComponent(para).replace('%40', '@') + '?subject=' + encodeURIComponent('ShapeUp - resumo da semana') +
+    location.href = 'mailto:' + encodeURIComponent(para).replace('%40', '@') + '?subject=' + encodeURIComponent('Ginga - resumo da semana') +
       '&body=' + encodeURIComponent(montarRelatorio());
   };
   $('rel-whats').onclick = () => {

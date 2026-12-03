@@ -1,4 +1,4 @@
-/* ShapeUp — cadastros que já vêm prontos (cada pessoa recebe uma cópia na própria planilha e pode editar ou apagar).
+/* G/inga — cadastros que já vêm prontos (cada pessoa recebe uma cópia na própria planilha e pode editar ou apagar).
  *
  * ALIMENTOS: valores por 100 g do alimento como está no nome (cozido, cru, grelhado…).
  *  - Calorias, proteína, carboidrato, gordura e fibra: TACO, Tabela Brasileira de Composição de Alimentos,
