@@ -515,6 +515,22 @@ label.mini input { padding: 9px 10px; height: 40px; }
 label.marcar { flex-direction: row !important; align-items: center; gap: 10px !important; cursor: pointer; }
 label.marcar input { width: 22px; height: 22px; flex: none; accent-color: var(--accent-2); padding: 0; }
 small.lista-ex-resumo { color: #b9c9be !important; }
+.ex-linha { margin-left: 34px; padding: 8px 10px 10px; border-radius: 12px; background: var(--campo); border: 1px solid var(--borda); display: flex; flex-direction: column; gap: 8px; }
+.ex-linha .ex-nums { padding-left: 0; }
+.ex-linha.aquecimento { border-color: #6b4a1e; background: #1a140b; }
+.ex-linha-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.seg-serie { display: inline-flex; background: var(--bg, #000); border: 1px solid var(--borda); border-radius: 99px; padding: 2px; }
+.seg-serie button { font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 99px; color: var(--muted); background: none; }
+.seg-serie button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.ex-linha.aquecimento .seg-serie button[aria-pressed="true"] { background: #3a2a10; color: #ffb547; }
+button.tira-linha { font-size: 13px; color: var(--muted); background: none; padding: 4px 6px; }
+.ex-mais { display: flex; gap: 18px; padding-left: 34px; }
+.ex-mais button.link { font-size: 14px; }
+li .acoes button.estrela { font-size: 20px; color: var(--muted); padding: 0 8px; }
+li .acoes button.estrela.ligada { color: #ffc940; }
+.escolhas button.chip-fav { color: #ffc940; }
+.escolhas button.chip-fav[aria-pressed="true"] { border-color: #ffc940; background: #3a2f10; color: #ffc940; }
+.fav-nome { color: #ffc940; }
 
 /* ===== seletor de dia (dieta, suplementação) ===== */
 .seletor-dia { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }

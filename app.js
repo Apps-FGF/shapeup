@@ -38,14 +38,17 @@
     'Meus Treinos':    ['id', 'nome', 'atividade', 'minutos', 'local', 'obs', 'registrado_em'],
     // Cadastros (a pessoa monta uma vez e usa no dia a dia)
     // mesmas colunas da versão com exercícios (V3), para continuar lendo as planilhas antigas
-    'Cad Exercicios':  ['id', 'nome', 'grupo', 'obs', 'registrado_em', 'variacao', 'pegada', 'equipamento', 'nivel', 'categoria'],
+    // favorito = 'sim' quando a pessoa marcou a estrela
+    'Cad Exercicios':  ['id', 'nome', 'grupo', 'obs', 'registrado_em', 'variacao', 'pegada', 'equipamento', 'nivel', 'categoria', 'favorito'],
     // valores nutricionais para porcao_g gramas (o app mostra por grama); porcao = texto livre das versões antigas
     'Cad Alimentos':   ['id', 'nome', 'porcao', 'kcal', 'proteina_g', 'carbo_g', 'gordura_g', 'registrado_em',
       'acucar_g', 'fibra_g', 'porcao_g', 'grupo', 'fonte', 'acucar_add_g'],
     // dose = texto livre das versões antigas; mg_unidade = mg por cápsula/comprimido
     'Cad Suplementos': ['id', 'nome', 'dose', 'horario', 'obs', 'registrado_em', 'forma', 'mg_unidade', 'unidades_dose'],
     // exercícios de um treino registrado (Treinos) ou de um treino salvo (Meus Treinos): treino_id = id do "pai"
-    'Treino Exercicios': ['id', 'treino_id', 'ordem', 'exercicio_id', 'exercicio', 'grupo', 'series', 'repeticoes', 'carga_kg', 'registrado_em'],
+    // tipo_serie = aquecimento | trabalho (vazio = trabalho, linhas antigas). Um exercício pode ter várias linhas seguidas
+    // (ex.: 1×15 de aquecimento e 3×10 de trabalho), cada uma com séries, repetições e carga.
+    'Treino Exercicios': ['id', 'treino_id', 'ordem', 'exercicio_id', 'exercicio', 'grupo', 'series', 'repeticoes', 'carga_kg', 'registrado_em', 'tipo_serie'],
     // cada linha = um alimento comido numa refeição; os nutrientes ficam gravados (mudar o cadastro depois não muda o passado)
     Refeicoes: ['id', 'dia', 'refeicao', 'alimento_id', 'alimento', 'gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g', 'registrado_em', 'acucar_add_g'],
     // cada linha = uma dose tomada
@@ -151,6 +154,21 @@
       estado.fila = estado.fila.filter((f) => !(f.op === 'add' && f.item.id === id));
       if (estado.fila.length === antes) estado.fila.push({ op: 'del', tabela, id });
     }
+    salvarEstado();
+  }
+
+  // troca vários itens (mesmo id) de uma vez: primeiro todos os "apagar", depois todos os "incluir",
+  // para a planilha receber em poucas chamadas
+  function substituirVarios(tabela, itens) {
+    if (!itens.length) return;
+    const ids = {}; itens.forEach((x) => { ids[x.id] = 1; });
+    estado[CHAVES[tabela]] = listaDe(tabela).filter((r) => !ids[r.id]);
+    if (ehGoogle()) {
+      const naFila = {}; estado.fila.forEach((f) => { if (f.op === 'add' && ids[f.item.id]) naFila[f.item.id] = 1; });
+      estado.fila = estado.fila.filter((f) => !(f.op === 'add' && ids[f.item.id]));
+      itens.forEach((x) => { if (!naFila[x.id]) estado.fila.push({ op: 'del', tabela, id: x.id }); });
+    }
+    itens.forEach((x) => { listaDe(tabela).push(x); if (ehGoogle()) estado.fila.push({ op: 'add', tabela, item: x }); });
     salvarEstado();
   }
 
@@ -877,8 +895,8 @@
       const quando = (t.dia === hoje() ? 'hoje' : t.dia === somaDias(hoje(), -1) ? 'ontem' : semanaDe(t.dia) + ' ' + diaCurto(t.dia)) + (t.hora ? ' ' + t.hora : '');
       d.appendChild(el('small', '', [quando, t.minutos + ' min', t.kcal_ativas !== '' && t.kcal_ativas !== undefined ? num(t.kcal_ativas) + ' kcal' : '',
         t.distancia_km ? num(t.distancia_km, 2) + ' km' : '', t.fc_media ? t.fc_media + ' bpm' : '', t.esforco ? 'esforço ' + t.esforco : ''].filter(Boolean).join(' · ')));
-      const exs = exerciciosDe(t.id);
-      if (exs.length) d.appendChild(el('small', 'lista-ex-resumo', exs.map((x) => x.exercicio.replace(/ \(.*\)$/, '') + (resumoEx(x) ? ' ' + resumoEx(x) : '')).join(' · ')));
+      const exs = resumoTreinoEx(t.id);
+      if (exs) d.appendChild(el('small', 'lista-ex-resumo', exs));
       if (t.obs) d.appendChild(el('small', 'obs-ex', t.obs));
       li.appendChild(d);
       li.onclick = () => {
@@ -903,6 +921,7 @@
   const HORARIOS = ['Ao acordar', 'Café da manhã', 'Almoço', 'Pré-treino', 'Pós-treino', 'Tarde', 'Jantar', 'Antes de dormir'];
   const GRUPOS_MUSC = ['Peitoral', 'Dorsal', 'Ombro', 'Trapézio', 'Bíceps', 'Tríceps', 'Antebraço', 'Abdômen', 'Lombar',
     'Quadríceps', 'Posteriores', 'Glúteos', 'Adutores', 'Abdutores', 'Panturrilhas', 'Corpo inteiro', 'Aeróbico', 'Mobilidade'];
+  const PEGADAS = ['Pronada', 'Supinada', 'Neutra'];
   const EQUIPAMENTOS = ['Peso do corpo', 'Halteres', 'Barra', 'Máquina', 'Polia / cabo', 'Smith', 'Kettlebell', 'Elástico', 'Banco', 'Bola', 'TRX / suspensão', 'Outro'];
   const GRUPOS_ALI = ['Cereais e pães', 'Feijões e leguminosas', 'Tubérculos', 'Carnes e ovos', 'Peixes', 'Leite e derivados', 'Frutas',
     'Verduras e legumes', 'Gorduras e oleaginosas', 'Bebidas', 'Outros'];
@@ -935,8 +954,8 @@
         { c: 'obs', rot: 'Observação', ph: 'opcional' },
       ],
       exercicios: true,
-      resumo: (i) => { const n = exerciciosDe(i.id).length; return [i.atividade, i.minutos ? i.minutos + ' min' : '', i.local, n ? n + (n === 1 ? ' exercício' : ' exercícios') : ''].filter(Boolean).join(' · '); },
-      extra: (i) => exerciciosDe(i.id).map((x) => x.exercicio.replace(/ \(.*\)$/, '') + (resumoEx(x) ? ' ' + resumoEx(x) : '')).join(' · ') },
+      resumo: (i) => { const n = gruposDe(i.id).length; return [i.atividade, i.minutos ? i.minutos + ' min' : '', i.local, n ? n + (n === 1 ? ' exercício' : ' exercícios') : ''].filter(Boolean).join(' · '); },
+      extra: (i) => resumoTreinoEx(i.id) },
     'cad-exercicio': { tabela: 'Cad Exercicios', novo: 'Novo exercício', lista: 'Exercícios cadastrados', busca: true, filtro: 'grupo', ordemFiltro: GRUPOS_MUSC,
       vazio: 'Nenhum exercício cadastrado ainda. Ex.: "Supino reto", "Agachamento livre".',
       campos: [
@@ -945,9 +964,13 @@
         { c: 'equipamento', rot: 'Equipamento', ops: EQUIPAMENTOS, par: true },
         { c: 'variacao', rot: 'Variação / posição', ph: 'ex.: Inclinado, unilateral', par: true },
         { c: 'nivel', rot: 'Nível', ops: ['Iniciante', 'Intermediário', 'Avançado'], par: true },
+        { c: 'pegada', rot: 'Pegada', ops: PEGADAS, par: true },
         { c: 'obs', rot: 'Observação', ph: 'opcional (dicas de execução, ajuste da máquina…)' },
+        { c: 'favorito', rot: 'Favorito (aparece no filtro ★ Favoritos)', check: true },
       ],
-      resumo: (i) => [i.grupo, i.variacao, i.equipamento, i.nivel].filter(Boolean).join(' · ') },
+      favoritos: true,
+      resumo: (i) => [i.variacao ? 'Variação: ' + i.variacao : '', i.pegada ? 'Pegada ' + i.pegada.toLowerCase() : '', i.equipamento, i.nivel].filter(Boolean).join(' · '),
+      extra: (i) => i.obs },
     'cad-alimento': { tabela: 'Cad Alimentos', novo: 'Novo alimento', lista: 'Alimentos cadastrados', busca: true, filtro: 'grupo', ordemFiltro: GRUPOS_ALI,
       vazio: 'Nenhum alimento cadastrado ainda.',
       nota: 'Valores por 1 grama do alimento como está no nome (cru, cozido…). Para uma refeição, multiplique pelos gramas: 150 g de arroz branco cozido = 150 × 1,28 = 192 kcal.',
@@ -1028,6 +1051,12 @@
     def.campos.forEach((cp) => {
       const lab = el('label', '', cp.rot);
       let campo;
+      if (cp.check) {
+        lab.className = 'marcar'; lab.textContent = '';
+        campo = el('input'); campo.type = 'checkbox'; campo.id = 'cad-' + cp.c;
+        lab.appendChild(campo); lab.appendChild(el('span', '', '★ ' + cp.rot));
+        par = null; f.appendChild(lab); return;
+      }
       if (cp.ops) {
         campo = el('select'); campo.appendChild(el('option', '', '—')).value = '';
         cp.ops.forEach((o) => campo.appendChild(el('option', '', o)));
@@ -1057,6 +1086,10 @@
     def.campos.forEach((cp) => {
       let v = item ? item[cp.c] : (cp.padrao !== undefined ? cp.padrao : '');
       if (item && cp.c === 'porcao_g' && !(Number(v) > 0)) v = gramasDaPorcao(item) || '';
+      if (cp.check) { $('cad-' + cp.c).checked = v === 'sim'; return; }
+      // opção antiga que não está na lista (ex.: equipamento digitado na planilha): entra no fim
+      const sel = $('cad-' + cp.c);
+      if (cp.ops && v && !cp.ops.includes(String(v)) && !Array.from(sel.options).some((o) => o.value === String(v))) sel.appendChild(el('option', '', String(v)));
       $('cad-' + cp.c).value = v === undefined || v === null ? '' : String(v);
     });
     if (def.exercicios && editorCad) editorCad.set(item ? exerciciosDe(item.id) : []);
@@ -1070,6 +1103,7 @@
     // começa do item antigo para não perder colunas que o formulário não mostra
     const item = Object.assign({}, editandoCad || {}, { id: editandoCad ? editandoCad.id : novoId() });
     for (const cp of def.campos) {
+      if (cp.check) { item[cp.c] = $('cad-' + cp.c).checked ? 'sim' : ''; continue; }
       let v = String($('cad-' + cp.c).value).trim();
       if (cp.obrig && !v) { avisar('Preencha: ' + cp.rot); $('cad-' + cp.c).focus(); return; }
       if (cp.num && v !== '') { v = Number(v.replace(',', '.')); if (!(v >= 0)) { avisar(cp.rot + ': número inválido'); return; } }
@@ -1111,10 +1145,15 @@
     const fbox = $('cad-filtros'); fbox.innerHTML = '';
     const grupos = def.filtro ? def.ordemFiltro.filter((g) => todos.some((i) => i[def.filtro] === g))
       .concat(todos.map((i) => i[def.filtro]).filter((g, k, a) => g && def.ordemFiltro.indexOf(g) < 0 && a.indexOf(g) === k)) : [];
-    if (cadFiltro && grupos.indexOf(cadFiltro) < 0) cadFiltro = '';
-    fbox.classList.toggle('escondido', grupos.length < 2);
-    if (grupos.length >= 2) ['Todos'].concat(grupos).forEach((g) => {
-      const b = el('button', '', g); b.type = 'button';
+    const FAV = '★ Favoritos';
+    const ehFav = (i) => i.favorito === 'sim';
+    const chips = (grupos.length >= 2 ? ['Todos'].concat(grupos) : ['Todos']);
+    if (def.favoritos) chips.splice(1, 0, FAV);
+    if (cadFiltro && cadFiltro !== FAV && grupos.indexOf(cadFiltro) < 0) cadFiltro = '';
+    const mostrar = chips.length >= 2 && todos.length > 0;
+    fbox.classList.toggle('escondido', !mostrar);
+    if (mostrar) chips.forEach((g) => {
+      const b = el('button', g === FAV ? 'chip-fav' : '', g === FAV ? FAV + ' (' + todos.filter(ehFav).length + ')' : g); b.type = 'button';
       const ativo = g === 'Todos' ? !cadFiltro : cadFiltro === g;
       b.setAttribute('aria-pressed', String(ativo));
       b.onclick = () => { cadFiltro = g === 'Todos' ? '' : g; desenharListaCad(); };
@@ -1125,7 +1164,8 @@
     $('cad-nota').classList.toggle('escondido', !def.nota || !todos.length);
 
     const busca = semAcento(cadBusca).trim();
-    const itens = todos.filter((i) => (!cadFiltro || i[def.filtro] === cadFiltro) && (!busca || semAcento(i.nome).indexOf(busca) >= 0))
+    const itens = todos.filter((i) => (!cadFiltro || (cadFiltro === FAV ? ehFav(i) : i[def.filtro] === cadFiltro))
+      && (!busca || busca.split(/\s+/).every((p) => semAcento(i.nome + ' ' + (i.variacao || '') + ' ' + (i.equipamento || '')).indexOf(p) >= 0)))
       .sort((a, b) => {
         if (def.filtro) {
           const ga = def.ordemFiltro.indexOf(a[def.filtro]), gb = def.ordemFiltro.indexOf(b[def.filtro]);
@@ -1135,11 +1175,11 @@
       });
     const lista = $('lista-cad'); lista.innerHTML = '';
     if (!todos.length) lista.appendChild(el('li', 'vazio', def.vazio));
-    else if (!itens.length) lista.appendChild(el('li', 'vazio', 'Nada encontrado.'));
+    else if (!itens.length) lista.appendChild(el('li', 'vazio', cadFiltro === FAV && !busca ? 'Nenhum favorito ainda. Toque na estrela ☆ de um exercício para marcar.' : 'Nada encontrado.'));
     let grupoAtual = null;
     itens.forEach((i) => {
       // título do grupo quando a lista mostra vários grupos
-      if (def.filtro && !cadFiltro && grupos.length >= 2 && (i[def.filtro] || 'Outros') !== grupoAtual) {
+      if (def.filtro && (!cadFiltro || cadFiltro === FAV) && grupos.length >= 2 && (i[def.filtro] || 'Outros') !== grupoAtual) {
         grupoAtual = i[def.filtro] || 'Outros';
         lista.appendChild(el('li', 'titulo-grupo', grupoAtual));
       }
@@ -1153,6 +1193,18 @@
         li.appendChild(t);
       }
       const ac = el('div', 'acoes');
+      if (def.favoritos) {
+        const st = el('button', 'estrela' + (ehFav(i) ? ' ligada' : ''), ehFav(i) ? '★' : '☆'); st.type = 'button';
+        st.setAttribute('aria-label', (ehFav(i) ? 'Tirar dos favoritos: ' : 'Favoritar: ') + i.nome);
+        st.setAttribute('aria-pressed', String(ehFav(i)));
+        st.onclick = () => {
+          const novo = Object.assign({}, i, { favorito: ehFav(i) ? '' : 'sim', registrado_em: new Date().toISOString() });
+          if (editandoCad && editandoCad.id === i.id) { editandoCad = novo; $('cad-favorito').checked = novo.favorito === 'sim'; }
+          substituirVarios(def.tabela, [novo]);
+          salvou(novo.favorito ? 'Favoritado' : 'Tirado dos favoritos');
+        };
+        ac.appendChild(st);
+      }
       const ed = el('button', 'editar', 'Editar'); ed.type = 'button';
       ed.onclick = () => { editandoCad = i; preencherFormCad(def, i); abrirFormCad(true); $('conteudo').scrollTo({ top: 0, behavior: 'smooth' }); };
       const ap = el('button', '', '✕'); ap.type = 'button'; ap.setAttribute('aria-label', 'Apagar ' + i.nome);
@@ -1208,12 +1260,21 @@
   function semearExercicios(B) {
     if (!B.exercicios || pref('base_exercicios', '') >= String(B.versaoExercicios)) return;
     const agora = new Date().toISOString();
-    const ja = {}; listaDe('Cad Exercicios').forEach((x) => { ja[x.id] = 1; });
+    const recebida = Number(pref('base_exercicios', '0')) || 0; // versão que esta pessoa já recebeu
+    const atuais = {}; listaDe('Cad Exercicios').forEach((x) => { atuais[x.id] = x; });
+    const novos = [], trocar = [];
     B.exercicios.forEach((e) => {
-      const id = 'base-ex-' + e[0];
-      if (ja[id]) return;
-      registrar('Cad Exercicios', { id, nome: e[2], grupo: e[1], obs: '', registrado_em: agora, variacao: '', pegada: e[3], equipamento: e[4], nivel: e[5], categoria: e[6] });
+      const id = 'base-ex-' + e[0], velho = atuais[id];
+      if (velho) {
+        // versão 2: preenche a variação / posição que ficou vazia (não mexe no que a pessoa editou)
+        if (!velho.variacao && e[7]) trocar.push(Object.assign({}, velho, { variacao: e[7] }));
+        return;
+      }
+      if (recebida >= 1) return; // já recebeu a lista e apagou este: não volta
+      novos.push({ id, nome: e[2], grupo: e[1], obs: '', registrado_em: agora, variacao: e[7] || '', pegada: e[3], equipamento: e[4], nivel: e[5], categoria: e[6], favorito: '' });
     });
+    substituirVarios('Cad Exercicios', trocar);
+    novos.forEach((x) => registrar('Cad Exercicios', x));
     definirPref('base_exercicios', String(B.versaoExercicios));
   }
 
@@ -1237,6 +1298,7 @@
 
   // lista com busca e filtro por grupo, usada nas folhas
   // o = { itens, grupo(i), ordem: [grupos], nome(i), detalhe(i), aoTocar(i, li), marca(i) }
+  const FAVORITOS = '★ Favoritos';
   function listaComBusca(box, o) {
     const busca = el('input', 'busca'); busca.type = 'search'; busca.placeholder = 'Buscar'; busca.autocomplete = 'off';
     const chips = el('div', 'escolhas filtros');
@@ -1247,9 +1309,11 @@
       .concat(o.itens.map(o.grupo).filter((g, k, a) => g && o.ordem.indexOf(g) < 0 && a.indexOf(g) === k));
     function chipsDesenhar() {
       chips.innerHTML = '';
-      if (grupos.length < 2) return;
-      ['Todos'].concat(grupos).forEach((g) => {
-        const b = el('button', '', g); b.type = 'button';
+      const lista = grupos.length >= 2 ? ['Todos'].concat(grupos) : ['Todos'];
+      if (o.favorito && o.itens.some(o.favorito)) lista.splice(1, 0, FAVORITOS);
+      if (lista.length < 2) return;
+      lista.forEach((g) => {
+        const b = el('button', g === FAVORITOS ? 'chip-fav' : '', g); b.type = 'button';
         b.setAttribute('aria-pressed', String(g === 'Todos' ? !filtro : filtro === g));
         b.onclick = () => { filtro = g === 'Todos' ? '' : g; busca.value = ''; chipsDesenhar(); desenhar(); };
         chips.appendChild(b);
@@ -1257,7 +1321,7 @@
     }
     function desenhar() {
       const q = semAcento(busca.value).trim();
-      const lista = o.itens.filter((i) => (!filtro || o.grupo(i) === filtro) && (!q || q.split(/\s+/).every((p) => semAcento(o.nome(i) + ' ' + (o.detalhe(i) || '')).indexOf(p) >= 0)))
+      const lista = o.itens.filter((i) => (!filtro || (filtro === FAVORITOS ? o.favorito(i) : o.grupo(i) === filtro)) && (!q || q.split(/\s+/).every((p) => semAcento(o.nome(i) + ' ' + (o.detalhe(i) || '')).indexOf(p) >= 0)))
         .sort((a, b) => {
           const ga = o.ordem.indexOf(o.grupo(a)), gb = o.ordem.indexOf(o.grupo(b));
           return ((ga < 0 ? 99 : ga) - (gb < 0 ? 99 : gb)) || String(o.nome(a)).localeCompare(String(o.nome(b)), 'pt-BR');
@@ -1266,9 +1330,10 @@
       if (!lista.length) ul.appendChild(el('li', 'vazio', o.itens.length ? 'Nada encontrado.' : (o.vazio || 'Nada cadastrado ainda.')));
       let g0 = null;
       lista.slice(0, 200).forEach((i) => {
-        if (!filtro && !q && grupos.length > 1 && o.grupo(i) !== g0) { g0 = o.grupo(i); ul.appendChild(el('li', 'titulo-grupo', g0 || 'Outros')); }
+        if ((!filtro || filtro === FAVORITOS) && !q && grupos.length > 1 && o.grupo(i) !== g0) { g0 = o.grupo(i); ul.appendChild(el('li', 'titulo-grupo', g0 || 'Outros')); }
         const li = el('li', 'item-clica');
-        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', o.nome(i)));
+        const t = el('div', 'item-txt'); const nm = t.appendChild(el('span', 'ml', o.nome(i)));
+        if (o.favorito && o.favorito(i)) nm.appendChild(el('span', 'fav-nome', ' ★'));
         const d = o.detalhe(i); if (d) t.appendChild(el('small', '', d));
         li.appendChild(t);
         const m = el('span', 'marca-escolha', o.marca ? o.marca(i) : '›'); li.appendChild(m);
@@ -1283,25 +1348,52 @@
   }
 
   // ---------- Exercícios de um treino ----------
+  // Cada linha da aba é um bloco de séries (aquecimento ou trabalho). Linhas seguidas do mesmo exercício
+  // formam um exercício só na tela.
   const exerciciosDe = (paiId) => estado.treinoEx.filter((x) => x.treino_id === paiId).sort((a, b) => a.ordem - b.ordem);
+  const tipoSerie = (x) => (x.tipo_serie === 'aquecimento' ? 'aquecimento' : 'trabalho');
+  const linhaNova = (tipo, base) => ({ tipo, series: base ? base.series : (tipo === 'aquecimento' ? 1 : 3), repeticoes: base ? base.repeticoes : (tipo === 'aquecimento' ? 15 : 12), carga_kg: base ? base.carga_kg : '' });
+  function agruparEx(linhas) {
+    const grupos = [];
+    linhas.forEach((x) => {
+      const ult = grupos[grupos.length - 1];
+      const l = { tipo: tipoSerie(x), series: x.series, repeticoes: x.repeticoes, carga_kg: x.carga_kg };
+      if (ult && ult.exercicio_id === (x.exercicio_id || '') && ult.exercicio === x.exercicio) ult.linhas.push(l);
+      else grupos.push({ exercicio_id: x.exercicio_id || '', exercicio: x.exercicio, grupo: x.grupo, linhas: [l] });
+    });
+    return grupos;
+  }
+  const gruposDe = (paiId) => agruparEx(exerciciosDe(paiId));
   function removerExercicios(paiId) { exerciciosDe(paiId).forEach((x) => remover('Treino Exercicios', x.id)); }
-  function salvarExercicios(paiId, itens) {
+  function salvarExercicios(paiId, grupos) {
     removerExercicios(paiId);
     const agora = new Date().toISOString();
-    itens.forEach((x, k) => registrar('Treino Exercicios', {
-      id: novoId(), treino_id: paiId, ordem: k + 1, exercicio_id: x.exercicio_id || '', exercicio: x.exercicio, grupo: x.grupo || '',
-      series: x.series === '' ? '' : x.series, repeticoes: x.repeticoes === '' ? '' : x.repeticoes, carga_kg: x.carga_kg === '' ? '' : x.carga_kg, registrado_em: agora,
-    }));
+    const v = (n) => (n === '' || n === undefined ? '' : n);
+    let ordem = 0;
+    grupos.forEach((g) => g.linhas.forEach((l) => registrar('Treino Exercicios', {
+      id: novoId(), treino_id: paiId, ordem: ++ordem, exercicio_id: g.exercicio_id || '', exercicio: g.exercicio, grupo: g.grupo || '',
+      series: v(l.series), repeticoes: v(l.repeticoes), carga_kg: v(l.carga_kg), registrado_em: agora, tipo_serie: l.tipo === 'aquecimento' ? 'aquecimento' : 'trabalho',
+    })));
   }
   const nomeExercicio = (e) => e.nome + (e.equipamento ? ' (' + e.equipamento.toLowerCase() + ')' : '');
-  // a última vez que a pessoa fez esse exercício (para já sugerir séries, repetições e carga)
+  const exercicioPorId = (id) => (id ? listaDe('Cad Exercicios').find((e) => e.id === id) : null);
+  const detalheExercicio = (e) => [e.variacao, e.pegada ? 'pegada ' + e.pegada.toLowerCase() : '', e.equipamento].filter(Boolean).join(' · ');
+  // as séries da última vez que a pessoa fez esse exercício (para já sugerir aquecimento, séries, repetições e carga)
   function ultimoDoExercicio(exId) {
     const ts = {}; estado.treinos.forEach((t) => { ts[t.id] = t.dia + (t.hora || ''); });
     const xs = estado.treinoEx.filter((x) => x.exercicio_id === exId && ts[x.treino_id]).sort((a, b) => (ts[a.treino_id] < ts[b.treino_id] ? 1 : -1));
-    return xs[0] || null;
+    if (!xs.length) return null;
+    const g = gruposDe(xs[0].treino_id).find((y) => y.exercicio_id === exId);
+    return g ? g.linhas : null;
   }
-  const resumoEx = (x) => [x.series && x.repeticoes ? x.series + '×' + x.repeticoes : x.series ? x.series + ' séries' : x.repeticoes ? x.repeticoes + ' rep.' : '',
-    x.carga_kg ? numBR(x.carga_kg) + ' kg' : ''].filter(Boolean).join(' · ');
+  const resumoEx = (x) => [x.series && x.repeticoes ? x.series + '×' + x.repeticoes : x.series ? x.series + (Number(x.series) === 1 ? ' série' : ' séries') : x.repeticoes ? x.repeticoes + ' rep.' : '',
+    x.carga_kg ? '(' + numBR(x.carga_kg) + ' kg)' : ''].filter(Boolean).join(' ');
+  // "Supino reto: aquec. 1×15 (20 kg) + 3×10 (40 kg)"
+  const resumoGrupo = (g) => {
+    const ls = g.linhas.map((l) => (l.tipo === 'aquecimento' ? 'aquec. ' : '') + resumoEx(l)).filter((t) => t.trim()).join(' + ');
+    return g.exercicio.replace(/ \(.*\)$/, '') + (ls ? ': ' + ls : '');
+  };
+  const resumoTreinoEx = (paiId) => gruposDe(paiId).map(resumoGrupo).join(' · ');
 
   function criarEditorEx(box) {
     let itens = [];
@@ -1324,29 +1416,61 @@
         const li = el('li', 'item-ex');
         const topo = el('div', 'ex-topo');
         topo.appendChild(el('span', 'ex-num', String(k + 1)));
-        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', x.exercicio)); if (x.grupo) t.appendChild(el('small', '', x.grupo));
+        const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', x.exercicio));
+        const cad = exercicioPorId(x.exercicio_id);
+        const sub = [x.grupo, cad && cad.variacao, cad && cad.pegada ? 'pegada ' + cad.pegada.toLowerCase() : ''].filter(Boolean).join(' · ');
+        if (sub) t.appendChild(el('small', '', sub));
         topo.appendChild(t);
         const ac = el('div', 'acoes');
         if (k > 0) { const up = el('button', '', '↑'); up.type = 'button'; up.setAttribute('aria-label', 'Subir'); up.onclick = () => { itens.splice(k - 1, 0, itens.splice(k, 1)[0]); desenhar(); }; ac.appendChild(up); }
         const ap = el('button', '', '✕'); ap.type = 'button'; ap.setAttribute('aria-label', 'Tirar ' + x.exercicio);
         ap.onclick = () => { itens.splice(k, 1); desenhar(); };
         ac.appendChild(ap); topo.appendChild(ac); li.appendChild(topo);
-        const nums = el('div', 'ex-nums');
-        nums.appendChild(campo(x, 'series', 'Séries', '3')); nums.appendChild(campo(x, 'repeticoes', 'Repetições', '12')); nums.appendChild(campo(x, 'carga_kg', 'Carga (kg)', 'opcional'));
-        li.appendChild(nums);
+        // cada bloco de séries: aquecimento ou trabalho, com séries, repetições e carga
+        x.linhas.forEach((l, j) => {
+          const bloco = el('div', 'ex-linha ' + l.tipo);
+          const cabL = el('div', 'ex-linha-cab');
+          const seg = el('div', 'seg-serie');
+          [['aquecimento', 'Aquecimento'], ['trabalho', 'Trabalho']].forEach(([v, rot]) => {
+            const b = el('button', '', rot); b.type = 'button'; b.setAttribute('aria-pressed', String(l.tipo === v));
+            b.onclick = () => { l.tipo = v; desenhar(); };
+            seg.appendChild(b);
+          });
+          cabL.appendChild(seg);
+          if (x.linhas.length > 1) {
+            const tira = el('button', 'tira-linha', 'Tirar'); tira.type = 'button'; tira.setAttribute('aria-label', 'Tirar este bloco de séries');
+            tira.onclick = () => { x.linhas.splice(j, 1); desenhar(); };
+            cabL.appendChild(tira);
+          }
+          bloco.appendChild(cabL);
+          const nums = el('div', 'ex-nums');
+          nums.appendChild(campo(l, 'series', 'Séries', l.tipo === 'aquecimento' ? '1' : '3'));
+          nums.appendChild(campo(l, 'repeticoes', 'Repetições', l.tipo === 'aquecimento' ? '15' : '12'));
+          nums.appendChild(campo(l, 'carga_kg', 'Carga (kg)', 'opcional'));
+          bloco.appendChild(nums);
+          li.appendChild(bloco);
+        });
+        const mais = el('div', 'ex-mais');
+        const ma = el('button', 'link', '+ Aquecimento'); ma.type = 'button';
+        // aquecimento entra depois dos outros aquecimentos (antes das séries de trabalho)
+        ma.onclick = () => { let p = 0; while (p < x.linhas.length && x.linhas[p].tipo === 'aquecimento') p++; x.linhas.splice(p, 0, linhaNova('aquecimento')); desenhar(); };
+        const mt = el('button', 'link', '+ Trabalho'); mt.type = 'button';
+        mt.onclick = () => { const tr = x.linhas.filter((y) => y.tipo === 'trabalho'); x.linhas.push(linhaNova('trabalho', tr[tr.length - 1])); desenhar(); };
+        mais.appendChild(ma); mais.appendChild(mt); li.appendChild(mais);
         ul.appendChild(li);
       });
       add.querySelector('span').textContent = itens.length ? 'Adicionar mais exercícios' : 'Adicionar exercícios';
     }
     add.onclick = () => abrirSeletorEx((e) => {
       const u = ultimoDoExercicio(e.id);
-      itens.push({ exercicio_id: e.id, exercicio: nomeExercicio(e), grupo: e.grupo, series: u ? u.series : 3, repeticoes: u ? u.repeticoes : 12, carga_kg: u ? u.carga_kg : '' });
+      itens.push({ exercicio_id: e.id, exercicio: nomeExercicio(e), grupo: e.grupo, linhas: u ? u.map((l) => Object.assign({}, l)) : [linhaNova('trabalho')] });
       desenhar();
     }, () => itens.filter((x) => x.exercicio_id).map((x) => x.exercicio_id));
     desenhar();
     return {
-      get: () => itens.map((x) => Object.assign({}, x)),
-      set: (arr) => { itens = (arr || []).map((x) => ({ exercicio_id: x.exercicio_id, exercicio: x.exercicio, grupo: x.grupo, series: x.series, repeticoes: x.repeticoes, carga_kg: x.carga_kg })); desenhar(); },
+      get: () => itens.map((x) => Object.assign({}, x, { linhas: x.linhas.map((l) => Object.assign({}, l)) })),
+      // aceita linhas da aba (exerciciosDe) ou exercícios já agrupados
+      set: (arr) => { arr = arr || []; itens = arr.length && arr[0].linhas ? arr.map((x) => Object.assign({}, x, { linhas: x.linhas.map((l) => Object.assign({}, l)) })) : agruparEx(arr); desenhar(); },
     };
   }
 
@@ -1357,7 +1481,7 @@
       const ja = jaEscolhidos();
       listaComBusca(c, {
         itens: listaDe('Cad Exercicios'), grupo: (e) => e.grupo || 'Outros', ordem: GRUPOS_MUSC,
-        nome: (e) => e.nome, detalhe: (e) => [e.equipamento, e.pegada].filter(Boolean).join(' · '),
+        nome: (e) => e.nome, detalhe: detalheExercicio, favorito: (e) => e.favorito === 'sim',
         vazio: 'Nenhum exercício cadastrado. Cadastre em Início › Cadastro › Exercício.',
         marca: (e) => (ja.indexOf(e.id) >= 0 ? '✓' : '+'),
         aoTocar: (e, li, m) => { aoEscolher(e); n++; m.textContent = '✓'; li.classList.add('escolhido'); pronto.textContent = 'Pronto (' + n + (n === 1 ? ' adicionado)' : ' adicionados)'); },
